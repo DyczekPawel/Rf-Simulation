@@ -38,7 +38,9 @@
       },
       "cacheVariables": {
         "VCPKG_TARGET_TRIPLET": "x64-linux",
-        "VCPKG_HOST_TRIPLET": "x64-linux"
+        "VCPKG_HOST_TRIPLET": "x64-linux",
+        "CMAKE_C_COMPILER": "gcc-16",
+        "CMAKE_CXX_COMPILER": "g++-16"
       },
       "vendor": {
         "jetbrains.com/clion": {
