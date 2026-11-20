@@ -7,7 +7,7 @@
 namespace RfSim::Solver {
     class CompositeObserver final : public SolverObserver {
     public:
-        explicit CompositeObserver(const std::initializer_list<std::reference_wrapper<SolverObserver>> observers)
+        CompositeObserver(const std::initializer_list<std::reference_wrapper<SolverObserver>> observers)
             : m_observers(observers) {
         }
 
