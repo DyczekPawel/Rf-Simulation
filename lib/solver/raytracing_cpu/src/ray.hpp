@@ -132,12 +132,12 @@ namespace RfSim::Solver {
               m_tDeltaX(direction.x == 0 ? std::numeric_limits<float>::infinity() : std::abs(1 / direction.x)),
               m_tDeltaY(direction.y == 0 ? std::numeric_limits<float>::infinity() : std::abs(1 / direction.y)),
               m_tExit(std::min(m_tMaxX, m_tMaxY)) {
-            assert(std::abs(dot(direction, direction) - 1.0) < 1e-4 && "direction must be a unit vector");
+            assert(std::abs(dot(direction, direction) - 1.0F) < 1e-4F && "direction must be a unit vector");
 
-            assert(origin.x >= static_cast<float>(startCell.x) - 1e-4 &&
-                origin.x <= static_cast<float>(startCell.x + 1) + 1e-4 &&
-                origin.y >= static_cast<float>(startCell.y) - 1e-4 &&
-                origin.y <= static_cast<float>(startCell.y + 1) + 1e-4 &&
+            assert(origin.x >= static_cast<float>(startCell.x) - 1e-4F &&
+                origin.x <= static_cast<float>(startCell.x + 1) + 1e-4F &&
+                origin.y >= static_cast<float>(startCell.y) - 1e-4F &&
+                origin.y <= static_cast<float>(startCell.y + 1) + 1e-4F &&
                 "origin must lie within startCell");
         }
 
