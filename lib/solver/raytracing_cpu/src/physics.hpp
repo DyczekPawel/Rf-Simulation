@@ -37,10 +37,10 @@ namespace RfSim::Solver {
         std::complex<float> gamma;
         switch (pol) {
         case Polarization::TE:
-            gamma = n1cos1 - n2cos2 / n1cos1 + n2cos2;
+            gamma = (n1cos1 - n2cos2) / (n1cos1 + n2cos2);
             break;
         case Polarization::TM:
-            gamma = eta2 * n1cos1 - eta1 * n2cos2 / eta2 * n1cos1 + eta1 * n2cos2;
+            gamma = (eta2 * n1cos1 - eta1 * n2cos2) / (eta2 * n1cos1 + eta1 * n2cos2);
             break;
         }
 
