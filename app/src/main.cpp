@@ -54,8 +54,5 @@ int main(const int argc, char *const*argv) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count();
     SPDLOG_INFO("Scenario finished, total duration: {:.3f} s ", seconds);
 
-    std::cout << '\n' << "Press enter to exit..." << '\n';
-    std::cin.get();
-
     return EXIT_SUCCESS;
 }
