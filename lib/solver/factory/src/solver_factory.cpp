@@ -1,5 +1,6 @@
 #include <rf_sim/solver/solver_factory.hpp>
 #include <rf_sim/solver/raytracing_cpu/raytracing_solver.hpp>
+#include "rf_sim/solver/raytracing_cpu/raytracing_mt_solver.hpp"
 
 namespace RfSim::Solver {
     namespace {
@@ -13,6 +14,9 @@ namespace RfSim::Solver {
         return std::visit(Overloaded{
                               [](const RaytracingConfig &c) -> std::unique_ptr<ISolver> {
                                   return std::make_unique<RaytracingSolver>(c);
+                              },
+                              [](const RaytracingMtConfig &c) -> std::unique_ptr<ISolver> {
+                                  return std::make_unique<RaytracingMtSolver>(c);
                               },
                           },
                           config);

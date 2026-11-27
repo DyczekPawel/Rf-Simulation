@@ -2,8 +2,10 @@ rf_sim_add_library(solver_raytracing
         SOURCES
         src/raytracing_base.cpp
         src/raytracing_solver.cpp
+        src/raytracing_mt_solver.cpp
         HEADERS
         include/rf_sim/solver/raytracing_cpu/raytracing_solver.hpp
+        include/rf_sim/solver/raytracing_cpu/raytracing_mt_solver.hpp
         PRIVATE_HEADERS
         src/raytracing_base.hpp
         src/dynamic_thread_pool.hpp
