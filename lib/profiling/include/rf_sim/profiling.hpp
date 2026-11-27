@@ -3,6 +3,7 @@
 #ifdef RF_SIM_PROFILING
 
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 
 #include <tracy/Tracy.hpp>
@@ -24,6 +25,16 @@ namespace RfSim::Profiling::detail {
 #define RF_SIM_PROFILE_FUNCTION() ZoneScoped
 /// Zone covering the enclosing scope with an explicit name (string literal).
 #define RF_SIM_PROFILE_SCOPE(name) ZoneScopedN(name)
+/// Runtime name of the zone opened in the same scope (FUNCTION/SCOPE).
+#define RF_SIM_PROFILE_ZONE_NAME(str)                                \
+    do {                                                             \
+        const std::string_view rfSimZoneName_{str};                  \
+        ZoneName(rfSimZoneName_.data(), rfSimZoneName_.size());      \
+    } while (0)
+/// Zone with a static name for grouping and a runtime name for display.
+#define RF_SIM_PROFILE_SCOPE_DYN(staticName, dynamicName) \
+    RF_SIM_PROFILE_SCOPE(staticName);                     \
+    RF_SIM_PROFILE_ZONE_NAME(dynamicName)
 /// Number attached to the zone opened in the same scope (FUNCTION/SCOPE), shown in zone details.
 #define RF_SIM_PROFILE_ZONE_VALUE(value) ZoneValue(static_cast<std::uint64_t>(value))
 /// Numeric value sampled over time, drawn as a plot under the timeline.
@@ -41,6 +52,8 @@ namespace RfSim::Profiling::detail {
 
 #define RF_SIM_PROFILE_FUNCTION() static_cast<void>(0)
 #define RF_SIM_PROFILE_SCOPE(name) static_cast<void>(0)
+#define RF_SIM_PROFILE_ZONE_NAME(str) static_cast<void>(sizeof(str))
+#define RF_SIM_PROFILE_SCOPE_DYN(staticName, dynamicName) static_cast<void>(sizeof(dynamicName))
 #define RF_SIM_PROFILE_ZONE_VALUE(value) static_cast<void>(sizeof(value))
 // sizeof keeps the operand unevaluated but still "used" - no -Wunused warnings
 // for variables that exist only to be plotted.
