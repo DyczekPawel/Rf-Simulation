@@ -4,6 +4,7 @@ rf_sim_add_library(solver_raytracing
         HEADERS
         include/rf_sim/solver/raytracing_cpu/raytracing_solver.hpp
         PRIVATE_HEADERS
+        src/dynamic_thread_pool.hpp
         src/ray.hpp
         src/physics.hpp
         src/trace_stats.hpp
