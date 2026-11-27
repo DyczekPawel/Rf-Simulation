@@ -58,6 +58,7 @@ namespace RfSim::Core {
             RF_SIM_PROFILE_MESSAGE("Creating solver");
             fmt::println("  - Creating solver");
             const auto solver = Solver::createSolver(config.solver);
+            fmt::println("  - Solver: {}", solver->name());
 
             const auto solve = [&] {
                 return solver->solve(scene, observers);
