@@ -1,5 +1,5 @@
 #include "raytracing_base.hpp"
-#include "dynamic_thread_pool.hpp"
+#include "thread_pool.hpp"
 
 #include <rf_sim/solver/raytracing_cpu/raytracing_mt_solver.hpp>
 #include <rf_sim/profiling.hpp>
@@ -52,7 +52,7 @@ namespace RfSim::Solver {
     std::vector<Model::SignalMap> RaytracingMtSolver::doSolve(const Model::Scene &scene,
                                                               SolverObserver &observer) {
         RF_SIM_PROFILE_FUNCTION();
-        Utils::DynamicThreadPool threadPool{m_config.threads};
+        Utils::ThreadPool threadPool{m_config.threads};
         const auto taskCount = threadPool.size() * 64;
 
         const auto traceAll = [&](const Detail::TraceContext &ctx,

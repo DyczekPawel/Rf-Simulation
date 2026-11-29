@@ -1,55 +1,49 @@
 #pragma once
 #include "rf_sim/profiling.hpp"
 
+#include <algorithm>
+#include <condition_variable>
+#include <cstddef>
+#include <functional>
 #include <future>
 #include <mutex>
 #include <queue>
+#include <stdexcept>
+#include <stop_token>
+#include <string>
 #include <thread>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace RfSim::Solver::Utils {
-    class DynamicThreadPool {
-        struct ActiveTaskGuard {
-
-            explicit ActiveTaskGuard(DynamicThreadPool &pool) : m_pool(pool) {
-            }
-
-            ~ActiveTaskGuard() {
-                bool depleted;
-                {
-                    const std::scoped_lock lock(m_pool.m_mutex);
-                    --m_pool.m_activeTasks;
-                    depleted = m_pool.isDepletedUnlocked();
-                }
-                if (depleted) m_pool.m_depletedCv.notify_all();
-            }
-
-            ActiveTaskGuard(ActiveTaskGuard &&) = delete;
-            ActiveTaskGuard &operator=(ActiveTaskGuard &&) = delete;
-
-            ActiveTaskGuard(const ActiveTaskGuard &) = delete;
-            ActiveTaskGuard &operator=(const ActiveTaskGuard &) = delete;
-
-        private:
-            DynamicThreadPool &m_pool;
-        };
-
-        static inline thread_local const DynamicThreadPool *s_ownerPool = nullptr;
-
+    /**
+     * @brief Fixed-size pool of worker threads consuming a FIFO task queue.
+     *
+     * @details Results and exceptions are delivered through the std::future returned by enqueue().
+     *          The destructor stops accepting new tasks, lets workers finish everything already queued
+     *          and joins them.
+     */
+    class ThreadPool {
     public:
-        explicit DynamicThreadPool(const size_t threadCount = std::thread::hardware_concurrency()) {
-            const auto threadCountClamped = std::clamp<size_t>(threadCount, 1, 256);
+        static constexpr size_t k_maxThreads = 256;
+
+        /**
+         * @param threadCount requested number of workers, clamped to [1, k_maxThreads].
+         */
+        explicit ThreadPool(const size_t threadCount = std::thread::hardware_concurrency()) {
+            const auto threadCountClamped = std::clamp<size_t>(threadCount, 1, k_maxThreads);
             m_workers.reserve(threadCountClamped);
 
             for (size_t i = 0; i < threadCountClamped; ++i) {
-                m_workers.emplace_back([this, i](std::stop_token st) {
-                    s_ownerPool = this;
+                m_workers.emplace_back([this, i](const std::stop_token &st) {
                     RF_SIM_PROFILE_THREAD_NAME(("Pool worker " + std::to_string(i)).c_str());
-                    workerLoop(std::move(st));
+                    workerLoop(st);
                 });
             }
         }
 
-        ~DynamicThreadPool() {
+        ~ThreadPool() {
             {
                 const std::scoped_lock lock(m_mutex);
                 m_isDraining = true;
@@ -60,11 +54,11 @@ namespace RfSim::Solver::Utils {
             }
         }
 
-        DynamicThreadPool(const DynamicThreadPool &) = delete;
-        DynamicThreadPool &operator=(const DynamicThreadPool &) = delete;
+        ThreadPool(const ThreadPool &) = delete;
+        ThreadPool &operator=(const ThreadPool &) = delete;
 
-        DynamicThreadPool(DynamicThreadPool &&) = delete;
-        DynamicThreadPool &operator=(DynamicThreadPool &&) = delete;
+        ThreadPool(ThreadPool &&) = delete;
+        ThreadPool &operator=(ThreadPool &&) = delete;
 
         /**
          * @return Number of worker threads (after clamping the requested count).
@@ -73,6 +67,12 @@ namespace RfSim::Solver::Utils {
             return m_workers.size();
         }
 
+        /**
+         * @brief Queues function(args...) for execution on a worker.
+         *
+         * @return Future holding the result or the exception thrown by the task.
+         *
+         */
         template <typename F, typename... Args>
         auto enqueue(F &&function, Args &&... args) {
             using ReturnType = std::invoke_result_t<std::decay_t<F>, std::decay_t<Args>...>;
@@ -99,26 +99,8 @@ namespace RfSim::Solver::Utils {
             return result;
         }
 
-        void waitUntilDepleted() {
-            if (s_ownerPool == this) {
-                throw std::logic_error{"waitUntilDepleted() called from a worker of the same pool"};
-            }
-
-            std::unique_lock lock(m_mutex);
-            m_depletedCv.wait(lock,
-                              [this] {
-                                  return isDepletedUnlocked();
-                              });
-        }
-
     private:
-        [[nodiscard]] bool isDepletedUnlocked() const noexcept {
-            return m_tasks.empty() && m_activeTasks == 0;
-        }
-
-        void workerLoop(std::stop_token &&st) {
-            const auto stop = std::move(st);
-
+        void workerLoop(const std::stop_token &stop) {
             for (;;) {
                 std::move_only_function<void()> task;
 
@@ -130,28 +112,21 @@ namespace RfSim::Solver::Utils {
                                   return !m_tasks.empty();
                               });
 
-                    if (stop.stop_requested() && m_tasks.empty()) return;
+                    if (m_tasks.empty()) return;
 
                     task = std::move(m_tasks.front());
                     m_tasks.pop();
-                    ++m_activeTasks;
 
                     RF_SIM_PROFILE_PLOT("pool queue", m_tasks.size());
                 }
 
-                {
-                    const ActiveTaskGuard guard{*this};
-                    task();
-                }
-
+                task();
             }
         }
 
         RF_SIM_PROFILE_LOCKABLE(std::mutex, m_mutex);
         std::condition_variable_any m_cv;
-        std::condition_variable_any m_depletedCv;
         std::queue<std::move_only_function<void()>> m_tasks;
-        size_t m_activeTasks{0};
         bool m_isDraining{false};
         std::vector<std::jthread> m_workers;
     };
