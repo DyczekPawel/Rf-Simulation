@@ -26,10 +26,11 @@ namespace RfSim::Profiling::detail {
 /// Zone covering the enclosing scope with an explicit name (string literal).
 #define RF_SIM_PROFILE_SCOPE(name) ZoneScopedN(name)
 /// Runtime name of the zone opened in the same scope (FUNCTION/SCOPE).
-#define RF_SIM_PROFILE_ZONE_NAME(str)                                \
-    do {                                                             \
-        const std::string_view rfSimZoneName_{str};                  \
-        ZoneName(rfSimZoneName_.data(), rfSimZoneName_.size());      \
+#define RF_SIM_PROFILE_ZONE_NAME(str)                                           \
+    do {                                                                        \
+        const auto &rfSimZoneNameSrc_ = (str);                                  \
+        const std::string_view rfSimZoneName_{rfSimZoneNameSrc_};               \
+        ZoneName(rfSimZoneName_.data(), rfSimZoneName_.size());                 \
     } while (0)
 /// Zone with a static name for grouping and a runtime name for display.
 #define RF_SIM_PROFILE_SCOPE_DYN(staticName, dynamicName) \
