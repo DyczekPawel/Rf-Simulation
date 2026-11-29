@@ -67,17 +67,17 @@ namespace RfSim::Io {
      *
      * @throws std::runtime_error if the file cannot be read or a present parameter is invalid.
      */
-    [[nodiscard]] Solver::RaytracingConfig
-    loadRaytracingConfig(const std::filesystem::path &path);
+    [[nodiscard]] Solver::RaytracingConfig loadRaytracingConfig(const std::filesystem::path &path);
 
     /**
-     * @brief Loads "solver.params" of the simulation config file as raytracing parameters.
+     * @brief Loads "solver.params" of the simulation config file as multithreaded raytracing parameters.
      *
      * @details Every parameter is optional; a missing one (or the whole "params" object)
      *          keeps the RaytracingMtConfig default. Does not check "solver.type".
-     *          Supported keys: "max_bounces", "min_power_dbm", "polarization" ("TE" | "TM"), "threads".
+     *          Supported keys: all keys of loadRaytracingConfig() plus "threads" (unsigned, at least 1).
      *
-     * @throws std::runtime_error if the file cannot be read or a present parameter is invalid.
+     * @throws std::runtime_error if the file cannot be read or a present parameter is invalid
+     *         (including "threads": 0).
      */
     [[nodiscard]] Solver::RaytracingMtConfig loadRaytracingMtConfig(const std::filesystem::path &path);
 }

@@ -66,6 +66,12 @@ namespace RfSim::Solver::Utils {
         DynamicThreadPool(DynamicThreadPool &&) = delete;
         DynamicThreadPool &operator=(DynamicThreadPool &&) = delete;
 
+        /**
+         * @return Number of worker threads (after clamping the requested count).
+         */
+        [[nodiscard]] size_t size() const noexcept {
+            return m_workers.size();
+        }
 
         template <typename F, typename... Args>
         auto enqueue(F &&function, Args &&... args) {

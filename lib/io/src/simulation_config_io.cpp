@@ -88,8 +88,9 @@ namespace RfSim::Io {
             if (params.contains(k_polarization))
                 config.polarization = parsePolarization(Detail::require<std::string>(params, k_polarization));
 
-            if (params.contains(k_threads))
-                config.threads = Detail::getOr<decltype(config.threads)>(params, k_threads, config.threads);
+            config.threads = Detail::getOr<decltype(config.threads)>(params, k_threads, config.threads);
+            if (config.threads == 0)
+                throw std::runtime_error("'" + std::string(k_threads) + "' must be at least 1");
 
             return config;
         }

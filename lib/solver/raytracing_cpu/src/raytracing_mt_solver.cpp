@@ -6,9 +6,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace RfSim::Solver {
     RaytracingMtSolver::RaytracingMtSolver(const RaytracingMtConfig &config) : m_config{config} {
+        if (m_config.threads == 0) {
+            throw std::invalid_argument("RaytracingMtSolver: thread count must be at least 1");
+        }
     }
 
 
@@ -16,7 +20,7 @@ namespace RfSim::Solver {
                                                               SolverObserver &observer) {
         RF_SIM_PROFILE_FUNCTION();
         Utils::DynamicThreadPool threadPool{m_config.threads};
-        const auto taskCount = m_config.threads * 64;
+        const auto taskCount = threadPool.size() * 64;
 
         const auto traceAll = [&](const Detail::TraceContext &ctx,
                                   const std::span<const Ray2D> rays,
