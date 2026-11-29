@@ -27,7 +27,9 @@ namespace RfSim::Core {
             if (type == k_raytracingCpu) return Io::loadRaytracingConfig(simulationFile);
             if (type == k_raytracingCpuMt) return Io::loadRaytracingMtConfig(simulationFile);
 
-            throw std::runtime_error("unknown solver type '" + type + "', supported: " + std::string(k_raytracingCpu));
+            throw std::runtime_error("unknown solver type '" + type + "', supported: " +
+                                     std::string(k_raytracingCpu) + ", " +
+                                     std::string(k_raytracingCpuMt));
         }
     }
 
