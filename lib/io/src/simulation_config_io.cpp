@@ -53,14 +53,11 @@ namespace RfSim::Io {
         }
 
         /**
-         * @brief Parses "solver.params" for the raytracing solver; missing keys keep the defaults.
+         * @brief Reads the base raytracing keys into config; missing keys keep the current values.
+         *
+         * @details Does not check for unknown keys - the caller does, with its own allowed set.
          */
-        Solver::RaytracingConfig parseRaytracingParams(const nlohmann::json &params) {
-            if (!params.is_object()) throw std::runtime_error("must be an object");
-            Detail::rejectUnknownKeys(params, {k_maxBounces, k_minPowerDbm, k_polarization});
-
-            Solver::RaytracingConfig config;
-
+        void readRaytracingFields(const nlohmann::json &params, Solver::RaytracingConfig &config) {
             // decltype keeps the parser in sync with the field types in RaytracingConfig
             config.maxBounces = Detail::getOr<decltype(config.maxBounces)>(params, k_maxBounces, config.maxBounces);
             config.minPowerDbm = Detail::getOr<decltype(config.minPowerDbm)>(params,
@@ -68,7 +65,17 @@ namespace RfSim::Io {
                                                                              config.minPowerDbm);
             if (params.contains(k_polarization))
                 config.polarization = parsePolarization(Detail::require<std::string>(params, k_polarization));
+        }
 
+        /**
+         * @brief Parses "solver.params" for the raytracing solver; missing keys keep the defaults.
+         */
+        Solver::RaytracingConfig parseRaytracingParams(const nlohmann::json &params) {
+            if (!params.is_object()) throw std::runtime_error("must be an object");
+            Detail::rejectUnknownKeys(params, {k_maxBounces, k_minPowerDbm, k_polarization});
+
+            Solver::RaytracingConfig config;
+            readRaytracingFields(params, config);
             return config;
         }
 
@@ -80,19 +87,32 @@ namespace RfSim::Io {
             Detail::rejectUnknownKeys(params, {k_maxBounces, k_minPowerDbm, k_polarization, k_threads});
 
             Solver::RaytracingMtConfig config;
-
-            config.maxBounces = Detail::getOr<decltype(config.maxBounces)>(params, k_maxBounces, config.maxBounces);
-            config.minPowerDbm = Detail::getOr<decltype(config.minPowerDbm)>(params,
-                                                                             k_minPowerDbm,
-                                                                             config.minPowerDbm);
-            if (params.contains(k_polarization))
-                config.polarization = parsePolarization(Detail::require<std::string>(params, k_polarization));
+            readRaytracingFields(params, config);
 
             config.threads = Detail::getOr<decltype(config.threads)>(params, k_threads, config.threads);
             if (config.threads == 0)
                 throw std::runtime_error("'" + std::string(k_threads) + "' must be at least 1");
 
             return config;
+        }
+
+        /**
+         * @brief Reads "solver.params" from the simulation file and parses it with parse;
+         *        a missing "params" object yields a default-constructed Config.
+         */
+        template <typename Config, typename Parser>
+        Config loadSolverParams(const std::filesystem::path &path, const std::string_view loaderName, Parser parse) {
+            const auto load = [&] {
+                const auto json = Detail::readJsonFile(path);
+                const auto &solver = Detail::requireObject(json, k_solver);
+
+                const auto paramsIt = solver.find(k_params);
+                if (paramsIt == solver.end()) return Config{}; // all defaults
+
+                return Detail::withContext("'solver.params'", parse, *paramsIt);
+            };
+
+            return Detail::withContext(std::string(loaderName) + ": " + path.string(), load);
         }
     }
 
@@ -126,33 +146,11 @@ namespace RfSim::Io {
 
     Solver::RaytracingConfig loadRaytracingConfig(const std::filesystem::path &path) {
         RF_SIM_PROFILE_FUNCTION();
-
-        const auto load = [&] {
-            const auto json = Detail::readJsonFile(path);
-            const auto &solver = Detail::requireObject(json, k_solver);
-
-            const auto paramsIt = solver.find(k_params);
-            if (paramsIt == solver.end()) return Solver::RaytracingConfig{}; // all defaults
-
-            return Detail::withContext("'solver.params'", parseRaytracingParams, *paramsIt);
-        };
-
-        return Detail::withContext("loadRaytracingConfig: " + path.string(), load);
+        return loadSolverParams<Solver::RaytracingConfig>(path, "loadRaytracingConfig", parseRaytracingParams);
     }
 
     Solver::RaytracingMtConfig loadRaytracingMtConfig(const std::filesystem::path &path) {
         RF_SIM_PROFILE_FUNCTION();
-
-        const auto load = [&] {
-            const auto json = Detail::readJsonFile(path);
-            const auto &solver = Detail::requireObject(json, k_solver);
-
-            const auto paramsIt = solver.find(k_params);
-            if (paramsIt == solver.end()) return Solver::RaytracingMtConfig{}; // all defaults
-
-            return Detail::withContext("'solver.params'", parseRaytracingMtParams, *paramsIt);
-        };
-
-        return Detail::withContext("loadRaytracingMtConfig: " + path.string(), load);
+        return loadSolverParams<Solver::RaytracingMtConfig>(path, "loadRaytracingMtConfig", parseRaytracingMtParams);
     }
 }
