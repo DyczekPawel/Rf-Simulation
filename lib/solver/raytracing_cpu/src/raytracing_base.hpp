@@ -87,8 +87,8 @@ namespace RfSim::Solver::Detail {
                                                   Model::SignalMap &,
                                                   SolverObserver &)>;
 
-    std::vector<Model::SignalMap> solvePerTransmitter(const Model::Scene &scene,
-                                                      SolverObserver &observer,
-                                                      const RaytracingConfig &config,
-                                                      const TraceAllFn &traceAll);
+    void solvePerTransmitter(const Model::Scene &scene,
+                             SolverObserver &observer,
+                             const RaytracingConfig &config,
+                             const TraceAllFn &traceAll, const ResultSink& sink);
 }

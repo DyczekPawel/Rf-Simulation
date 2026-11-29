@@ -10,7 +10,7 @@ namespace RfSim::Solver {
         explicit RaytracingMtSolver(const RaytracingMtConfig &config);
 
     private:
-        std::vector<Model::SignalMap> doSolve(const Model::Scene &scene, SolverObserver &observer) override;
+        void doSolve(const Model::Scene &scene, SolverObserver &observer, const ResultSink &sink) override;
 
         [[nodiscard]] std::string doName() const override {
             return "Raytracing Multithreaded CPU Solver";

@@ -17,6 +17,7 @@ namespace RfSim::Solver {
         std::span<const Metric> metrics;
     };
 
+    using ResultSink = std::function<void(size_t txIdx, Model::SignalMap &&map)>;
 
     class SolverObserver {
     public:
@@ -36,12 +37,12 @@ namespace RfSim::Solver {
     public:
         virtual ~ISolver() = default;
 
-        std::vector<Model::SignalMap> solve(const Model::Scene &scene, SolverObserver &observer);
+        void solve(const Model::Scene &scene, SolverObserver &observer, const ResultSink &sink);
 
         [[nodiscard]] std::string name() const;
 
     private:
-        virtual std::vector<Model::SignalMap> doSolve(const Model::Scene &scene, SolverObserver &observer) = 0;
+        virtual void doSolve(const Model::Scene &scene, SolverObserver &observer, const ResultSink &sink) = 0;
 
         [[nodiscard]] virtual std::string doName() const = 0;
 

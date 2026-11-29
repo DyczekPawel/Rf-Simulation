@@ -282,10 +282,11 @@ namespace RfSim::Solver::Detail {
         TraceMtStats &);
 
 
-    std::vector<Model::SignalMap> solvePerTransmitter(const Model::Scene &scene,
-                                                      SolverObserver &observer,
-                                                      const RaytracingConfig &config,
-                                                      const TraceAllFn &traceAll) {
+    void solvePerTransmitter(const Model::Scene &scene,
+                             SolverObserver &observer,
+                             const RaytracingConfig &config,
+                             const TraceAllFn &traceAll,
+                             const ResultSink &sink) {
         const auto &fp = scene.floorPlan();
         const auto &txs = scene.transmitters();
 
@@ -312,9 +313,8 @@ namespace RfSim::Solver::Detail {
                 }
             }
             observer.onTransmitterFinish(txIdx, metrics);
-            results.push_back(std::move(signalMap));
+            sink(txIdx, std::move(signalMap));
         }
-        return results;
     }
 
 

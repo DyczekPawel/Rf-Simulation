@@ -8,8 +8,9 @@ namespace RfSim::Solver {
     }
 
 
-    std::vector<Model::SignalMap> RaytracingSolver::doSolve(const Model::Scene &scene,
-                                                            SolverObserver &observer) {
+    void RaytracingSolver::doSolve(const Model::Scene &scene,
+                                   SolverObserver &observer,
+                                   const ResultSink &sink) {
         RF_SIM_PROFILE_FUNCTION();
 
         const auto traceAll = [](const Detail::TraceContext &ctx,
@@ -27,6 +28,6 @@ namespace RfSim::Solver {
             return stats.metrics();
         };
 
-        return Detail::solvePerTransmitter(scene, observer, m_config, traceAll);
+        Detail::solvePerTransmitter(scene, observer, m_config, traceAll, sink);
     }
 }

@@ -55,8 +55,9 @@ namespace RfSim::Solver {
     }
 
 
-    std::vector<Model::SignalMap> RaytracingMtSolver::doSolve(const Model::Scene &scene,
-                                                              SolverObserver &observer) {
+    void RaytracingMtSolver::doSolve(const Model::Scene &scene,
+                                     SolverObserver &observer,
+                                     const ResultSink &sink) {
         RF_SIM_PROFILE_FUNCTION();
         Utils::ThreadPool threadPool{m_config.threads};
         const auto taskCount = threadPool.size() * 64;
@@ -113,6 +114,6 @@ namespace RfSim::Solver {
             return stats.metrics();
         };
 
-        return Detail::solvePerTransmitter(scene, observer, m_config, traceAll);
+        Detail::solvePerTransmitter(scene, observer, m_config, traceAll, sink);
     }
 }
