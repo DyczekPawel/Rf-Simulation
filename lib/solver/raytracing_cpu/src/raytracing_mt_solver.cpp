@@ -9,6 +9,39 @@
 #include <stdexcept>
 
 namespace RfSim::Solver {
+    namespace {
+        /**
+         * @brief On destruction, signals cancellation and waits for every still-valid future.
+         *
+         * @details Must be declared after everything the enqueued tasks reference, so it is
+         *          destroyed (and joins the tasks) before those objects go away.
+         */
+        template <typename T>
+        class ChunkJoiner {
+        public:
+            ChunkJoiner(std::atomic_bool &canceled, std::vector<std::future<T>> &chunks) noexcept
+                : m_canceled(canceled), m_chunks(chunks) {
+            }
+
+            ~ChunkJoiner() {
+                m_canceled.store(true, std::memory_order_relaxed);
+                for (const auto &f: m_chunks) {
+                    if (f.valid()) f.wait();
+                }
+            }
+
+            ChunkJoiner(const ChunkJoiner &) = delete;
+            ChunkJoiner &operator=(const ChunkJoiner &) = delete;
+            ChunkJoiner(ChunkJoiner &&) = delete;
+            ChunkJoiner &operator=(ChunkJoiner &&) = delete;
+
+        private:
+            std::atomic_bool &m_canceled;
+            std::vector<std::future<T>> &m_chunks;
+        };
+    }
+
+
     RaytracingMtSolver::RaytracingMtSolver(const RaytracingMtConfig &config) : m_config{config} {
         if (m_config.threads == 0) {
             throw std::invalid_argument("RaytracingMtSolver: thread count must be at least 1");
@@ -45,6 +78,9 @@ namespace RfSim::Solver {
 
             std::vector<std::future<Detail::TraceMtStats>> chunks;
             chunks.reserve((rays.size() + raysPerTask - 1) / raysPerTask);
+
+            const ChunkJoiner joiner{canceled, chunks};
+
             for (size_t begin = 0; begin < rays.size(); begin += raysPerTask) {
                 const size_t end = std::min(begin + raysPerTask, rays.size());
                 chunks.push_back(threadPool.enqueue([&traceChunk,begin,end] {
@@ -54,18 +90,10 @@ namespace RfSim::Solver {
 
             Detail::TraceMtStats stats;
 
-            try {
-                for (size_t c = 0; c < chunks.size(); ++c) {
-                    stats += chunks[c].get();
-                    const size_t done = std::min((c + 1) * raysPerTask, rays.size());
-                    obs.onProgress({.done = done, .total = rays.size(), .metrics = stats.metrics()});
-                }
-            } catch (...) {
-                canceled.store(true, std::memory_order_relaxed);
-                for (const auto &f: chunks) {
-                    if (f.valid()) f.wait();
-                }
-                throw;
+            for (size_t c = 0; c < chunks.size(); ++c) {
+                stats += chunks[c].get();
+                const size_t done = std::min((c + 1) * raysPerTask, rays.size());
+                obs.onProgress({.done = done, .total = rays.size(), .metrics = stats.metrics()});
             }
 
             return stats.metrics();
