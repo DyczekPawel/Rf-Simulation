@@ -1,0 +1,216 @@
+#include <rf_sim/solver/raytracing_cpu/raytracing_mt_solver.hpp>
+#include <rf_sim/solver/raytracing_cpu/raytracing_solver.hpp>
+
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <numbers>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace {
+    using namespace RfSim;
+
+    constexpr float k_pixelsPerMeter = 10.0F;
+    constexpr float k_frequencyHz = 2.4e9F;
+    constexpr float k_txPowerDbm = 20.0F;
+
+    constexpr Model::MaterialId k_air = 0;
+    constexpr Model::MaterialId k_concrete = 1;
+    constexpr Model::MaterialId k_glass = 2;
+
+    Model::Materials makeMaterials() {
+        return {
+            {.name = "air", .rgb = {255, 255, 255}, .ituModel = {.a = 1.0F, .b = 0.0F, .c = 0.0F, .d = 0.0F}},
+            {.name = "concrete", .rgb = {0, 0, 0}, .ituModel = {.a = 5.24F, .b = 0.0F, .c = 0.0462F, .d = 0.7822F}},
+            {.name = "glass", .rgb = {0, 0, 255}, .ituModel = {.a = 6.31F, .b = 0.0F, .c = 0.0036F, .d = 1.3394F}},
+        };
+    }
+
+    /// Rooms with straight, diagonal (staircase) and thin walls, so reflections, transmissions and
+    /// corner crossings are all exercised.
+    Model::Scene makeRoomsScene() {
+        constexpr size_t w = 240;
+        constexpr size_t h = 160;
+        Model::Grid2D<Model::MaterialId> grid{w, h, k_air};
+
+        for (size_t x = 0; x < w; ++x) {
+            grid[x, 5] = k_concrete;
+            grid[x, 6] = k_concrete;
+            grid[x, h - 6] = k_concrete;
+        }
+        for (size_t y = 5; y < h - 5; ++y) {
+            grid[5, y] = k_concrete;
+            grid[w - 6, y] = k_concrete;
+            if (y < 60 || y > 80) grid[120, y] = k_concrete; // inner wall with a door
+        }
+        for (size_t i = 0; i < 50; ++i) {
+            grid[150 + i, 20 + i] = k_glass; // 1 px diagonal staircase wall
+        }
+
+        Model::FloorPlan floorPlan{std::move(grid), makeMaterials(), k_pixelsPerMeter};
+        std::vector<Model::Transmitter> txs{
+            {"tx0", {.x = 4.05F, .y = 7.23F}, k_frequencyHz, k_txPowerDbm},
+            {"tx1", {.x = 18.5F, .y = 11.0F}, 5.0e9F, 10.0F},
+        };
+        return Model::Scene{std::move(floorPlan), std::move(txs)};
+    }
+
+    struct RecordedMetric {
+        std::string name;
+        double value;
+    };
+
+    class RecordingObserver final : public Solver::SolverObserver {
+    public:
+        void onTransmitterStart(size_t /*txIdx*/, size_t /*txTotal*/) override {
+            progress.emplace_back();
+        }
+
+        void onProgress(const Solver::ProgressEvent &event) override {
+            progress.back().push_back({.done = event.done, .total = event.total, .metrics = {}});
+        }
+
+        void onTransmitterFinish(size_t /*txIdx*/, const std::span<const Solver::Metric> metrics) override {
+            auto &out = finished.emplace_back();
+            for (const auto &[name, value]: metrics) {
+                out.emplace(std::string{name}, value);
+            }
+        }
+
+        std::vector<std::vector<Solver::ProgressEvent>> progress;
+        std::vector<std::map<std::string, double>> finished;
+    };
+
+    void expectBitwiseEqual(const Model::SignalMap &expected, const Model::SignalMap &actual) {
+        ASSERT_EQ(expected.width(), actual.width());
+        ASSERT_EQ(expected.height(), actual.height());
+
+        size_t mismatches = 0;
+        for (size_t y = 0; y < expected.height(); ++y) {
+            for (size_t x = 0; x < expected.width(); ++x) {
+                const float e = expected.grid()[x, y];
+                const float a = actual.grid()[x, y];
+                if (std::bit_cast<std::uint32_t>(e) != std::bit_cast<std::uint32_t>(a)) {
+                    if (++mismatches <= 5) {
+                        ADD_FAILURE() << "cell (" << x << ", " << y << "): expected " << e << ", got " << a;
+                    }
+                }
+            }
+        }
+        EXPECT_EQ(mismatches, 0U);
+    }
+
+    // ---- MT vs single-threaded ----
+
+    class RaytracingMtEquivalenceTest : public ::testing::TestWithParam<unsigned> {
+    };
+
+    /**
+     * Per-ray computations are identical and the cell value is a max over rays, which does not depend on
+     * the order in which threads write. The MT solver must therefore reproduce the reference bit for bit.
+     */
+    TEST_P(RaytracingMtEquivalenceTest, ProducesBitwiseIdenticalMapsAndMetrics) {
+        const auto scene = makeRoomsScene();
+
+        Solver::RaytracingConfig base;
+        base.maxBounces = 3;
+        base.minPowerDbm = -100.0F;
+        base.polarization = Solver::Polarization::TM;
+
+        Solver::RaytracingMtConfig mtConfig;
+        static_cast<Solver::RaytracingConfig &>(mtConfig) = base;
+        mtConfig.threads = GetParam();
+
+        RecordingObserver stObserver;
+        RecordingObserver mtObserver;
+        const auto expected = Solver::RaytracingSolver{base}.solve(scene, stObserver);
+        const auto actual = Solver::RaytracingMtSolver{mtConfig}.solve(scene, mtObserver);
+
+        ASSERT_EQ(expected.size(), scene.transmitters().size());
+        ASSERT_EQ(actual.size(), expected.size());
+        for (size_t i = 0; i < expected.size(); ++i) {
+            SCOPED_TRACE("transmitter " + std::to_string(i));
+            expectBitwiseEqual(expected[i], actual[i]);
+        }
+
+        // Every single-threaded metric must match; MT may add its own (e.g. CAS retries).
+        ASSERT_EQ(mtObserver.finished.size(), stObserver.finished.size());
+        for (size_t i = 0; i < stObserver.finished.size(); ++i) {
+            for (const auto &[name, value]: stObserver.finished[i]) {
+                ASSERT_TRUE(mtObserver.finished[i].contains(name)) << name;
+                EXPECT_EQ(mtObserver.finished[i].at(name), value) << "tx " << i << ", " << name;
+            }
+            EXPECT_GT(stObserver.finished[i].at("rays spawned"), 0.0) << "scene should produce reflections";
+            EXPECT_EQ(stObserver.finished[i].at("ended: iteration limit"), 0.0);
+        }
+    }
+
+    INSTANTIATE_TEST_SUITE_P(ThreadCounts,
+                             RaytracingMtEquivalenceTest,
+                             ::testing::Values(1U, 3U, 8U),
+                             [](const auto &paramInfo) {
+                                 return "Threads" + std::to_string(paramInfo.param);
+                             });
+
+    // ---- MT solver behavior ----
+
+    TEST(RaytracingMtSolverTest, RejectsZeroThreads) {
+        Solver::RaytracingMtConfig config;
+        config.threads = 0;
+        EXPECT_THROW(Solver::RaytracingMtSolver{config}, std::invalid_argument);
+    }
+
+    TEST(RaytracingMtSolverTest, ProgressIsMonotonicAndCompletes) {
+        const auto scene = makeRoomsScene();
+        Solver::RaytracingMtConfig config;
+        config.threads = 4;
+
+        RecordingObserver observer;
+        (void)Solver::RaytracingMtSolver{config}.solve(scene, observer);
+
+        ASSERT_EQ(observer.progress.size(), scene.transmitters().size());
+        for (const auto &events: observer.progress) {
+            ASSERT_FALSE(events.empty());
+            size_t lastDone = 0;
+            for (const auto &e: events) {
+                EXPECT_GE(e.done, lastDone);
+                EXPECT_LE(e.done, e.total);
+                lastDone = e.done;
+            }
+            EXPECT_EQ(events.back().done, events.back().total);
+        }
+    }
+
+    // ---- Physics sanity ----
+
+    TEST(RaytracingSolverTest, FreeSpaceMatchesFriis) {
+        constexpr size_t size = 201;
+        Model::FloorPlan floorPlan{Model::Grid2D<Model::MaterialId>{size, size, k_air}, makeMaterials(),
+                                   k_pixelsPerMeter};
+        const Model::Scene scene{std::move(floorPlan),
+                                 {{"tx", {.x = 10.05F, .y = 10.05F}, k_frequencyHz, k_txPowerDbm}}};
+
+        Solver::SolverObserver noop;
+        const auto maps = Solver::RaytracingSolver{Solver::RaytracingConfig{}}.solve(scene, noop);
+        ASSERT_EQ(maps.size(), 1U);
+
+        const double wavelength = 299'792'458.0 / static_cast<double>(k_frequencyHz);
+        // Cell 80 px (8 m) to the right of the transmitter, on its row.
+        const double distanceM = 8.0;
+        const double expectedDbm = static_cast<double>(k_txPowerDbm) - (20.0 * std::log10(
+                                                                            4.0 * std::numbers::pi * distanceM /
+                                                                            wavelength));
+        const float actualDbm = maps[0].grid()[180, 100];
+        EXPECT_NEAR(actualDbm, expectedDbm, 0.1);
+
+        // No walls: nothing reflects.
+        const float cornerDbm = maps[0].grid()[0, 0];
+        EXPECT_TRUE(std::isfinite(cornerDbm));
+    }
+}

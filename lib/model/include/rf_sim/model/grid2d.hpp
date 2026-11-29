@@ -163,6 +163,22 @@ namespace RfSim::Model {
             return m_data;
         }
 
+        auto begin() noexcept {
+            return m_data.begin();
+        }
+
+        auto end() noexcept {
+            return m_data.end();
+        }
+
+        auto begin() const noexcept {
+            return m_data.begin();
+        }
+
+        auto end() const noexcept {
+            return m_data.end();
+        }
+
     private:
         /**
          * @throws std::out_of_range if (x, y) is outside the grid.

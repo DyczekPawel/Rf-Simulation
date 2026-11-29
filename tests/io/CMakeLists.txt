@@ -2,6 +2,7 @@ rf_sim_add_test_group(io
         TESTS
         materials_io_test
         image_io_test
+        simulation_config_io_test
         LIBS
         rf_sim::io
         rf_sim::model_opencv

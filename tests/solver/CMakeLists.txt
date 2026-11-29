@@ -1,0 +1,12 @@
+rf_sim_add_test_group(solver
+        TESTS
+        physics_test
+        ray_traversal_test
+        thread_pool_test
+        raytracing_solver_test
+        LIBS
+        rf_sim::solver_raytracing
+        rf_sim::model
+        INCLUDES
+        ${PROJECT_SOURCE_DIR}/lib/solver/raytracing_cpu/src
+)
