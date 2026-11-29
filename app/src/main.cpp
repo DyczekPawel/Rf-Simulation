@@ -6,29 +6,42 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <string_view>
 
 #include <spdlog/spdlog.h>
 
 using namespace RfSim;
+
+namespace {
+    constexpr std::string_view k_usage = "usage: rf-sim <scenario_dir> | --help | --version\n";
+
+    void printHelp() {
+        std::cout << k_usage
+            << "\n"
+            << "arguments (exactly one):\n"
+            << "\t<scenario_dir>: runs the simulation described by <scenario_dir>/simulation.json\n"
+            << "\t--version, -v: shows version information\n"
+            << "\t--help, -h: shows help information\n";
+    }
+}
 
 int main(const int argc, char *const*argv) {
     RF_SIM_PROFILE_TRACK_OPENCV();
     RF_SIM_PROFILE_THREAD_NAME("main");
 
     if (argc != 2) {
-        std::cerr << "usage: rf_sim <scenario_dir>\n";
+        std::cerr << k_usage;
         return 2;
     }
 
-    if (argv[1] == std::string("--help") || argv[1] == std::string("-h")) {
-        std::cout << "usage: rf_sim <scenario_dir>\n";
-        std::cout << "available arguments\n";
-        std::cout << "\t--version, -v: shows version information\n";
-        std::cout << "\t--help, -h: shows help information\n";
+    const std::string_view arg{argv[1]};
+
+    if (arg == "--help" || arg == "-h") {
+        printHelp();
         return EXIT_SUCCESS;
     }
 
-    if (argv[1] == std::string("--version") || argv[1] == std::string("-v")) {
+    if (arg == "--version" || arg == "-v") {
         std::cout << RF_SIM_VERSION << '\n';
         return EXIT_SUCCESS;
     }
