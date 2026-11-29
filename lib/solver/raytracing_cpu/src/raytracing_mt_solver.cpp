@@ -5,11 +5,17 @@
 #include <rf_sim/profiling.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <future>
 #include <stdexcept>
+#include <vector>
 
 namespace RfSim::Solver {
     namespace {
+        constexpr auto k_progressInterval = std::chrono::milliseconds(100);
+
         /**
          * @brief On destruction, signals cancellation and waits for every still-valid future.
          *
@@ -61,6 +67,7 @@ namespace RfSim::Solver {
                                   SolverObserver &obs) {
             const Detail::AtomicMaxWriter writer{map.grid()};
             std::atomic_bool canceled{false};
+            std::atomic_size_t raysDone{0};
             const size_t raysPerTask = std::max<size_t>(64, (rays.size() + taskCount - 1) / taskCount);
 
             const auto traceChunk = [&](const size_t begin, const size_t end)-> Detail::TraceMtStats {
@@ -70,6 +77,7 @@ namespace RfSim::Solver {
 
                 for (size_t i = begin; i < end && !canceled.load(std::memory_order_relaxed); ++i) {
                     Detail::traceRayTree(rays[i], ctx, writer, pending, local);
+                    raysDone.fetch_add(1, std::memory_order_relaxed);
                 }
 
                 RF_SIM_PROFILE_PLOT("CAS retries per chunk", local.casRetries);
@@ -89,11 +97,17 @@ namespace RfSim::Solver {
             }
 
             Detail::TraceMtStats stats;
-
-            for (size_t c = 0; c < chunks.size(); ++c) {
-                stats += chunks[c].get();
-                const size_t done = std::min((c + 1) * raysPerTask, rays.size());
+            const auto reportProgress = [&] {
+                const size_t done = raysDone.load(std::memory_order_relaxed);
                 obs.onProgress({.done = done, .total = rays.size(), .metrics = stats.metrics()});
+            };
+
+            for (auto &chunk: chunks) {
+                while (chunk.wait_for(k_progressInterval) != std::future_status::ready) {
+                    reportProgress();
+                }
+                stats += chunk.get();
+                reportProgress();
             }
 
             return stats.metrics();
