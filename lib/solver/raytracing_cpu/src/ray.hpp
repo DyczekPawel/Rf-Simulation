@@ -213,6 +213,7 @@ namespace RfSim::Solver {
         }
 
         [[nodiscard]] Crossing lastCrossing() const noexcept {
+            assert(m_pos != m_prevPos && "lastCrossing() requires at least one advance()");
             return m_lastCrossing;
         }
 
@@ -248,10 +249,11 @@ namespace RfSim::Solver {
         }
 
         [[nodiscard]] static bool nearlyEqual(const float a, const float b) noexcept {
-            constexpr float k_tolerance = 1e-5F;
+            constexpr float k_absTolerance = 1e-4F;
+            constexpr float k_ulpTolerance = 4.0F * std::numeric_limits<float>::epsilon();
             if (!std::isfinite(a) || !std::isfinite(b)) return false;
-            const float scale = std::max({1.0F, std::abs(a), std::abs(b)});
-            return std::abs(a - b) <= k_tolerance * scale;
+            const float tolerance = std::max(k_absTolerance, k_ulpTolerance * std::max(std::abs(a), std::abs(b)));
+            return std::abs(a - b) <= tolerance;
         }
 
         // Ray definition
@@ -272,7 +274,6 @@ namespace RfSim::Solver {
         float m_tMaxY;
         float m_tExit;
         float m_tEntry{0};
-        Crossing m_lastCrossing;
-
+        Crossing m_lastCrossing{Crossing::X}; // meaningful only after the first advance()
     };
 }
