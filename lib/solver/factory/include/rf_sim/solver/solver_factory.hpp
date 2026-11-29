@@ -6,7 +6,7 @@
 #include <variant>
 
 namespace RfSim::Solver {
-    using SolverConfig = std::variant<RaytracingConfig>;
+    using SolverConfig = std::variant<RaytracingConfig, RaytracingMtConfig>;
 
     [[nodiscard]] std::unique_ptr<ISolver> createSolver(const SolverConfig &config);
 }
