@@ -149,7 +149,7 @@ namespace RfSim::Solver::Detail {
                     if (const auto hit = resolveBoundary(rt, ctx, prevMatId, matId)) {
                         const float trans = handleBoundary(ray, rt, ctx, *hit, prevMatId, tEntryM, pending, stats);
                         if (trans <= 0.F) {
-                            ++stats.endedByPower; // total reflection
+                            ++stats.endedByTotalReflection;
                             return;
                         }
                         ray.gain *= trans;

@@ -14,6 +14,7 @@ namespace RfSim::Solver::Detail {
 
         size_t endedOutOfGrid = 0;
         size_t endedByPower = 0;
+        size_t endedByTotalReflection = 0;
         size_t endedByIterLimit = 0; // Should be always 0
 
         size_t reflectionsSkippedByBounces = 0;
@@ -27,6 +28,7 @@ namespace RfSim::Solver::Detail {
             cellsVisited += other.cellsVisited;
             endedOutOfGrid += other.endedOutOfGrid;
             endedByPower += other.endedByPower;
+            endedByTotalReflection += other.endedByTotalReflection;
             endedByIterLimit += other.endedByIterLimit;
             reflectionsSkippedByBounces += other.reflectionsSkippedByBounces;
             reflectionsSkippedByPower += other.reflectionsSkippedByPower;
@@ -41,6 +43,7 @@ namespace RfSim::Solver::Detail {
                 {.name = "cells visited", .value = static_cast<double>(cellsVisited)},
                 {.name = "ended: out of grid", .value = static_cast<double>(endedOutOfGrid)},
                 {.name = "ended: below power", .value = static_cast<double>(endedByPower)},
+                {.name = "ended: total reflection", .value = static_cast<double>(endedByTotalReflection)},
                 {.name = "ended: iteration limit", .value = static_cast<double>(endedByIterLimit)},
                 {.name = "reflections skipped: bounces", .value = static_cast<double>(reflectionsSkippedByBounces)},
                 {.name = "reflections skipped: power", .value = static_cast<double>(reflectionsSkippedByPower)},
