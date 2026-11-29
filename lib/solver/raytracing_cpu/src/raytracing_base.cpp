@@ -2,8 +2,11 @@
 
 #include <rf_sim/profiling.hpp>
 
+#include <algorithm>
 #include <cmath>
-
+#include <limits>
+#include <numbers>
+#include <optional>
 #include <fmt/format.h>
 
 namespace RfSim::Solver::Detail {
@@ -113,17 +116,13 @@ namespace RfSim::Solver::Detail {
                       Stats &stats) {
             ++stats.raysTraced;
 
-            const auto matAt = [&ctx](const Vec2D<int> c) {
-                return ctx.matGrid[static_cast<size_t>(c.x), static_cast<size_t>(c.y)];
-            };
-
             if (!ctx.matGrid.contains(ray.startCell)) [[unlikely]] {
                 ++stats.endedOutOfGrid;
                 return;
             }
 
             RayTraversal2D rt(ray.origin, ray.direction, ray.startCell);
-            Model::MaterialId prevMatId = matAt(ray.startCell);
+            Model::MaterialId prevMatId = materialAt(ctx, ray.startCell);
 
             const float metersPerPixel = 1.0F / ctx.pixelsPerMeter;
             const size_t iterLimit = ctx.matGrid.width() + ctx.matGrid.height();
@@ -141,7 +140,7 @@ namespace RfSim::Solver::Detail {
                 }
                 ++stats.cellsVisited;
 
-                const Model::MaterialId matId = matAt(cell);
+                const Model::MaterialId matId = materialAt(ctx, cell);
                 const float tEntryM = rt.tEntry() * metersPerPixel;
                 const float tExitM = rt.tExit() * metersPerPixel;
 

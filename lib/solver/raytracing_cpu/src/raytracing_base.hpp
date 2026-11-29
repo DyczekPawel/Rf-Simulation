@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <atomic>
 #include <concepts>
+#include <functional>
+#include <span>
 #include <vector>
 
 namespace RfSim::Solver::Detail {
