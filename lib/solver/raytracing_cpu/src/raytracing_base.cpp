@@ -35,8 +35,8 @@ namespace RfSim::Solver::Detail {
             }
             if (toMat == fromMat) return std::nullopt;
 
-            if (wallX) return BoundaryHit{.crossing = Crossing::X, .toMatX = toMat, .toMatY = toMat};
-            if (wallY) return BoundaryHit{.crossing = Crossing::Y, .toMatX = toMat, .toMatY = toMat};
+            if (wallX) return BoundaryHit{.crossing = Crossing::X, .toMatX = mX, .toMatY = mX};
+            if (wallY) return BoundaryHit{.crossing = Crossing::Y, .toMatX = mY, .toMatY = mY};
 
             return BoundaryHit{.crossing = Crossing::Corner, .toMatX = toMat, .toMatY = toMat};
         }
