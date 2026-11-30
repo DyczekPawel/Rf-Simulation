@@ -5,6 +5,7 @@ rf_sim_add_library(solver_factory
         include/rf_sim/solver/solver_factory.hpp
         PUBLIC_DEPS
         rf_sim::solver_api
+        rf_sim::utils
         PRIVATE_DEPS
         rf_sim::solver_raytracing
 )

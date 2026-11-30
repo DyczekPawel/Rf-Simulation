@@ -2,28 +2,42 @@
 #include <rf_sim/solver/api/solver_error.hpp>
 #include <rf_sim/profiling.hpp>
 
+#include <ranges>
+#include <set>
+
 namespace RfSim::Solver {
-    std::vector<Model::SignalMap> ISolver::solve(const Model::Scene &scene, SolverObserver &observer) {
+    void ISolver::solve(const Model::Scene &scene,
+                        SolverObserver &observer,
+                        const ResultSink &sink) {
         RF_SIM_PROFILE_FUNCTION();
 
         const auto &fp = scene.floorPlan();
-        const auto results = doSolve(scene, observer);
+        auto txExpectedIdxs = std::views::iota(size_t{0}, scene.transmitters().size())
+                              | std::ranges::to<std::set>();
 
-        if (results.size() != scene.transmitters().size()) {
-            throw SolverError(name() + ": result count does not match transmitter count");
-        }
-
-        for (const auto &result: results) {
-            if (result.height() != fp.height() ||
-                result.width() != fp.width()) {
-                throw SolverError(name() + ": result size does not match floor plan");
+        const auto sinkWrapper = [this, &fp, &sink, &txExpectedIdxs](const size_t txIdx, Model::SignalMap &&map) {
+            if (!txExpectedIdxs.contains(txIdx)) {
+                throw SolverError(name() + ": solver tried saving result for unexpected transmitter");
             }
-            if (result.pixelsPerMeter() != fp.pixelsPerMeter()) {
-                throw SolverError(name() + ": result has different meters per pixel");
-            }
-        }
+            txExpectedIdxs.erase(txExpectedIdxs.find(txIdx));
 
-        return results;
+            if (map.height() != fp.height() || map.width() != fp.width()) {
+                throw SolverError(name() +
+                                  ": result txIdx[" + std::to_string(txIdx) + "] size does not match floor plan");
+            }
+            if (map.pixelsPerMeter() != fp.pixelsPerMeter()) {
+                throw SolverError(
+                    name() + ": result txIdx[" + std::to_string(txIdx) + "] has different meters per pixel");
+            }
+
+            sink(txIdx, std::move(map));
+        };
+
+        doSolve(scene, observer, sinkWrapper);
+
+        if (!txExpectedIdxs.empty()) {
+            throw SolverError(name() + ": solver did not return results for every transmitter");
+        }
     }
 
     std::string ISolver::name() const {

@@ -1,5 +1,4 @@
 #include "raytracing_base.hpp"
-#include "thread_pool.hpp"
 
 #include <rf_sim/solver/raytracing_cpu/raytracing_mt_solver.hpp>
 #include <rf_sim/profiling.hpp>
@@ -48,17 +47,20 @@ namespace RfSim::Solver {
     }
 
 
-    RaytracingMtSolver::RaytracingMtSolver(const RaytracingMtConfig &config) : m_config{config} {
+    RaytracingMtSolver::RaytracingMtSolver(const RaytracingMtConfig &config, Utils::ThreadPool &utility)
+        : m_config{config},
+          m_utility{utility} {
         if (m_config.threads == 0) {
             throw std::invalid_argument("RaytracingMtSolver: thread count must be at least 1");
         }
     }
 
 
-    std::vector<Model::SignalMap> RaytracingMtSolver::doSolve(const Model::Scene &scene,
-                                                              SolverObserver &observer) {
+    void RaytracingMtSolver::doSolve(const Model::Scene &scene,
+                                     SolverObserver &observer,
+                                     const ResultSink &sink) {
         RF_SIM_PROFILE_FUNCTION();
-        Utils::ThreadPool threadPool{m_config.threads};
+        Utils::ThreadPool threadPool{m_config.threads, "Solver worker"};
         const auto taskCount = threadPool.size() * 64;
 
         const auto traceAll = [&](const Detail::TraceContext &ctx,
@@ -70,7 +72,7 @@ namespace RfSim::Solver {
             std::atomic_size_t raysDone{0};
             const size_t raysPerTask = std::max<size_t>(64, (rays.size() + taskCount - 1) / taskCount);
 
-            const auto traceChunk = [&](const size_t begin, const size_t end)-> Detail::TraceMtStats {
+            const auto traceChunk = [&](const size_t begin, const size_t end) -> Detail::TraceMtStats {
                 RF_SIM_PROFILE_SCOPE("Trace chunk");
                 Detail::TraceMtStats local;
                 std::vector<Ray2D> pending;
@@ -89,11 +91,14 @@ namespace RfSim::Solver {
 
             const ChunkJoiner joiner{canceled, chunks};
 
-            for (size_t begin = 0; begin < rays.size(); begin += raysPerTask) {
-                const size_t end = std::min(begin + raysPerTask, rays.size());
-                chunks.push_back(threadPool.enqueue([&traceChunk,begin,end] {
-                    return traceChunk(begin, end);
-                }));
+            {
+                RF_SIM_PROFILE_SCOPE("Enqueue chunks");
+                for (size_t begin = 0; begin < rays.size(); begin += raysPerTask) {
+                    const size_t end = std::min(begin + raysPerTask, rays.size());
+                    chunks.push_back(threadPool.enqueue([&traceChunk, begin, end] {
+                        return traceChunk(begin, end);
+                    }));
+                }
             }
 
             Detail::TraceMtStats stats;
@@ -102,17 +107,20 @@ namespace RfSim::Solver {
                 obs.onProgress({.done = done, .total = rays.size(), .metrics = stats.metrics()});
             };
 
-            for (auto &chunk: chunks) {
-                while (chunk.wait_for(k_progressInterval) != std::future_status::ready) {
+            {
+                RF_SIM_PROFILE_SCOPE("Await chunks");
+                for (auto &chunk: chunks) {
+                    while (chunk.wait_for(k_progressInterval) != std::future_status::ready) {
+                        reportProgress();
+                    }
+                    stats += chunk.get();
                     reportProgress();
                 }
-                stats += chunk.get();
-                reportProgress();
             }
 
             return stats.metrics();
         };
 
-        return Detail::solvePerTransmitter(scene, observer, m_config, traceAll);
+        Detail::solvePerTransmitter(scene, observer, m_config, traceAll, sink, m_utility);
     }
 }

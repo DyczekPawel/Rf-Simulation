@@ -7,6 +7,7 @@ rf_sim_add_test_group(solver
         LIBS
         rf_sim::solver_raytracing
         rf_sim::model
+        rf_sim::utils
         INCLUDES
         ${PROJECT_SOURCE_DIR}/lib/solver/raytracing_cpu/src
 )

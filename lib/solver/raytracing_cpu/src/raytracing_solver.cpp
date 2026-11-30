@@ -4,12 +4,14 @@
 #include <rf_sim/profiling.hpp>
 
 namespace RfSim::Solver {
-    RaytracingSolver::RaytracingSolver(const RaytracingConfig &config) : m_config{config} {
+    RaytracingSolver::RaytracingSolver(const RaytracingConfig &config, Utils::ThreadPool &utility)
+        : m_config{config},
+          m_utility{utility} {
     }
 
-
-    std::vector<Model::SignalMap> RaytracingSolver::doSolve(const Model::Scene &scene,
-                                                            SolverObserver &observer) {
+    void RaytracingSolver::doSolve(const Model::Scene &scene,
+                                   SolverObserver &observer,
+                                   const ResultSink &sink) {
         RF_SIM_PROFILE_FUNCTION();
 
         const auto traceAll = [](const Detail::TraceContext &ctx,
@@ -27,6 +29,6 @@ namespace RfSim::Solver {
             return stats.metrics();
         };
 
-        return Detail::solvePerTransmitter(scene, observer, m_config, traceAll);
+        Detail::solvePerTransmitter(scene, observer, m_config, traceAll, sink, m_utility);
     }
 }

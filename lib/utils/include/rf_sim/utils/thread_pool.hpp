@@ -1,5 +1,5 @@
 #pragma once
-#include "rf_sim/profiling.hpp"
+#include <rf_sim/profiling.hpp>
 
 #include <algorithm>
 #include <condition_variable>
@@ -11,18 +11,20 @@
 #include <stdexcept>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-namespace RfSim::Solver::Utils {
+namespace RfSim::Utils {
     /**
      * @brief Fixed-size pool of worker threads consuming a FIFO task queue.
      *
      * @details Results and exceptions are delivered through the std::future returned by enqueue().
      *          The destructor stops accepting new tasks, lets workers finish everything already queued
      *          and joins them.
+     *          With a single worker, tasks run one at a time in the order they were enqueued.
      */
     class ThreadPool {
     public:
@@ -30,14 +32,21 @@ namespace RfSim::Solver::Utils {
 
         /**
          * @param threadCount requested number of workers, clamped to [1, k_maxThreads].
+         * @param name thread name shown in the profiler; "<name> <i>" when there is more than one worker.
          */
-        explicit ThreadPool(const size_t threadCount = std::thread::hardware_concurrency()) {
+        explicit ThreadPool(const size_t threadCount = std::thread::hardware_concurrency(),
+                            const std::string_view name = "Pool worker") {
             const auto threadCountClamped = std::clamp<size_t>(threadCount, 1, k_maxThreads);
             m_workers.reserve(threadCountClamped);
 
             for (size_t i = 0; i < threadCountClamped; ++i) {
-                m_workers.emplace_back([this, i](const std::stop_token &st) {
-                    RF_SIM_PROFILE_THREAD_NAME(("Pool worker " + std::to_string(i)).c_str());
+                std::string threadName{name};
+                if (threadCountClamped > 1) {
+                    threadName += ' ' + std::to_string(i);
+                }
+
+                m_workers.emplace_back([this, threadName = std::move(threadName)](const std::stop_token &st) {
+                    RF_SIM_PROFILE_THREAD_NAME(threadName.c_str());
                     workerLoop(st);
                 });
             }
@@ -71,7 +80,6 @@ namespace RfSim::Solver::Utils {
          * @brief Queues function(args...) for execution on a worker.
          *
          * @return Future holding the result or the exception thrown by the task.
-         *
          */
         template <typename F, typename... Args>
         auto enqueue(F &&function, Args &&... args) {
@@ -79,7 +87,9 @@ namespace RfSim::Solver::Utils {
 
             std::packaged_task<ReturnType()> task(
                 [func = std::forward<F>(function), ...capturedArgs = std::forward<Args>(args)] mutable -> ReturnType {
-                    return std::invoke(std::move(func), std::move(capturedArgs)...);
+                    return [](std::decay_t<F> f, std::decay_t<Args>... a) -> ReturnType {
+                        return std::invoke(std::move(f), std::move(a)...);
+                    }(std::move(func), std::move(capturedArgs)...);
                 });
 
             std::future<ReturnType> result = task.get_future();
