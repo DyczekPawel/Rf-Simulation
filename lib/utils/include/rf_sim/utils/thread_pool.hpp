@@ -1,5 +1,5 @@
 #pragma once
-#include "rf_sim/profiling.hpp"
+#include <rf_sim/profiling.hpp>
 
 #include <algorithm>
 #include <condition_variable>
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace RfSim::Solver::Utils {
+namespace RfSim::Utils {
     /**
      * @brief Fixed-size pool of worker threads consuming a FIFO task queue.
      *

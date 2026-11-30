@@ -1,5 +1,4 @@
 #include "raytracing_base.hpp"
-#include "thread_pool.hpp"
 
 #include <rf_sim/solver/raytracing_cpu/raytracing_mt_solver.hpp>
 #include <rf_sim/profiling.hpp>

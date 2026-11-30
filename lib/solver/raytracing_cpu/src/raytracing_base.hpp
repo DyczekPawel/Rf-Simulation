@@ -4,6 +4,7 @@
 #include "trace_stats.hpp"
 
 #include <rf_sim/solver/api/raytracing_config.hpp>
+#include <rf_sim/utils/thread_pool.hpp>
 
 #include <algorithm>
 #include <atomic>
