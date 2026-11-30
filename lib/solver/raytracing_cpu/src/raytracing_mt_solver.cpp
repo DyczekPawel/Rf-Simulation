@@ -58,7 +58,7 @@ namespace RfSim::Solver {
                                      SolverObserver &observer,
                                      const ResultSink &sink) {
         RF_SIM_PROFILE_FUNCTION();
-        Utils::ThreadPool threadPool{m_config.threads};
+        Utils::ThreadPool threadPool{m_config.threads, "Solver worker"};
         const auto taskCount = threadPool.size() * 64;
 
         const auto traceAll = [&](const Detail::TraceContext &ctx,
