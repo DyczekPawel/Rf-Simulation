@@ -7,10 +7,46 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <future>
+
 #include <fmt/format.h>
 
 namespace RfSim::Solver::Detail {
     namespace {
+        /**
+           * @brief Waits in its destructor for the post-processing task still running on the utility thread.
+           *
+           * @details The task calls the sink, which is owned by the caller of solvePerTransmitter. If tracing
+           *          throws, unwinding must not leave solvePerTransmitter while the task may still call it.
+           *          wait() does not rethrow, so the original exception keeps propagating.
+           */
+        class PendingTaskGuard {
+        public:
+            explicit PendingTaskGuard(std::future<void> &task) noexcept : m_task(task) {
+            }
+
+            ~PendingTaskGuard() {
+                if (m_task.valid()) m_task.wait();
+            }
+
+            PendingTaskGuard(const PendingTaskGuard &) = delete;
+            PendingTaskGuard &operator=(const PendingTaskGuard &) = delete;
+            PendingTaskGuard(PendingTaskGuard &&) = delete;
+            PendingTaskGuard &operator=(PendingTaskGuard &&) = delete;
+
+        private:
+            std::future<void> &m_task;
+        };
+
+        void convertMwToDbm(Model::SignalMap &map) {
+            RF_SIM_PROFILE_FUNCTION();
+
+            for (auto &cell: map.grid()) {
+                cell = cell > 0.0F
+                           ? 10.0F * std::log10(cell)
+                           : -std::numeric_limits<float>::infinity();
+            }
+        }
 
         Model::MaterialId materialAt(const TraceContext &ctx, const Vec2D<int> c) {
             return ctx.matGrid[static_cast<size_t>(c.x), static_cast<size_t>(c.y)];
@@ -282,15 +318,17 @@ namespace RfSim::Solver::Detail {
         TraceMtStats &);
 
 
-    std::vector<Model::SignalMap> solvePerTransmitter(const Model::Scene &scene,
-                                                      SolverObserver &observer,
-                                                      const RaytracingConfig &config,
-                                                      const TraceAllFn &traceAll) {
+    void solvePerTransmitter(const Model::Scene &scene,
+                             SolverObserver &observer,
+                             const RaytracingConfig &config,
+                             const TraceAllFn &traceAll,
+                             const ResultSink &sink,
+                             Utils::ThreadPool &utility) {
         const auto &fp = scene.floorPlan();
         const auto &txs = scene.transmitters();
 
-        std::vector<Model::SignalMap> results;
-        results.reserve(txs.size());
+        std::future<void> postProcess;
+        const PendingTaskGuard guard{postProcess};
 
         for (size_t txIdx = 0; txIdx < txs.size(); ++txIdx) {
             RF_SIM_PROFILE_SCOPE_DYN("Transmitter", fmt::format("Transmitter {}", txIdx));
@@ -301,20 +339,21 @@ namespace RfSim::Solver::Detail {
             Model::SignalMap signalMap{fp.width(), fp.height(), fp.pixelsPerMeter()};
 
             const auto metrics = traceAll(ctx, rays, signalMap, observer);
-
-            // Convert from mW to dBm
-            {
-                RF_SIM_PROFILE_SCOPE("Converting mW to dBm");
-                for (auto &cell: signalMap.grid()) {
-                    cell = cell > 0.0F
-                               ? 10.0F * std::log10(cell)
-                               : -std::numeric_limits<float>::infinity();
-                }
-            }
             observer.onTransmitterFinish(txIdx, metrics);
-            results.push_back(std::move(signalMap));
+
+            if (postProcess.valid()) {
+                RF_SIM_PROFILE_SCOPE("Waiting for post-processing");
+                postProcess.get();
+            }
+
+            postProcess = utility.enqueue([&sink, txIdx, map = std::move(signalMap)] mutable {
+                RF_SIM_PROFILE_SCOPE("Post-processing");
+                convertMwToDbm(map);
+                sink(txIdx, std::move(map));
+            });
         }
-        return results;
+
+        if (postProcess.valid()) postProcess.get();
     }
 
 

@@ -1,4 +1,4 @@
-#include "thread_pool.hpp"
+#include <rf_sim/utils/thread_pool.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -12,7 +12,7 @@
 #include <gtest/gtest.h>
 
 namespace {
-    using RfSim::Solver::Utils::ThreadPool;
+    using RfSim::Utils::ThreadPool;
 
     TEST(ThreadPoolTest, ClampsThreadCount) {
         EXPECT_EQ(ThreadPool{0}.size(), 1U);

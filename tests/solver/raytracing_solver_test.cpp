@@ -1,7 +1,9 @@
 #include <rf_sim/solver/raytracing_cpu/raytracing_mt_solver.hpp>
 #include <rf_sim/solver/raytracing_cpu/raytracing_solver.hpp>
 
+#include <atomic>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -9,6 +11,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -106,6 +109,21 @@ namespace {
         EXPECT_EQ(mismatches, 0U);
     }
 
+    /// Collects the maps the solver hands to the sink, checking they arrive once per transmitter, in order.
+    std::vector<Model::SignalMap> solveAll(Solver::ISolver &solver,
+                                           const Model::Scene &scene,
+                                           Solver::SolverObserver &observer) {
+        std::vector<Model::SignalMap> maps;
+        solver.solve(scene,
+                     observer,
+                     [&maps](const size_t txIdx, Model::SignalMap &&map) {
+                         EXPECT_EQ(txIdx, maps.size());
+                         maps.push_back(std::move(map));
+                     });
+        return maps;
+    }
+
+
     // ---- MT vs single-threaded ----
 
     class RaytracingMtEquivalenceTest : public ::testing::TestWithParam<unsigned> {
@@ -127,10 +145,14 @@ namespace {
         static_cast<Solver::RaytracingConfig &>(mtConfig) = base;
         mtConfig.threads = GetParam();
 
+        Utils::ThreadPool utility{1, "Test utility"};
+        Solver::RaytracingSolver stSolver{base, utility};
+        Solver::RaytracingMtSolver mtSolver{mtConfig, utility};
+
         RecordingObserver stObserver;
         RecordingObserver mtObserver;
-        const auto expected = Solver::RaytracingSolver{base}.solve(scene, stObserver);
-        const auto actual = Solver::RaytracingMtSolver{mtConfig}.solve(scene, mtObserver);
+        const auto expected = solveAll(stSolver, scene, stObserver);
+        const auto actual = solveAll(mtSolver, scene, mtObserver);
 
         ASSERT_EQ(expected.size(), scene.transmitters().size());
         ASSERT_EQ(actual.size(), expected.size());
@@ -139,7 +161,6 @@ namespace {
             expectBitwiseEqual(expected[i], actual[i]);
         }
 
-        // Every single-threaded metric must match; MT may add its own (e.g. CAS retries).
         ASSERT_EQ(mtObserver.finished.size(), stObserver.finished.size());
         for (size_t i = 0; i < stObserver.finished.size(); ++i) {
             for (const auto &[name, value]: stObserver.finished[i]) {
@@ -158,12 +179,11 @@ namespace {
                                  return "Threads" + std::to_string(paramInfo.param);
                              });
 
-    // ---- MT solver behavior ----
-
     TEST(RaytracingMtSolverTest, RejectsZeroThreads) {
         Solver::RaytracingMtConfig config;
         config.threads = 0;
-        EXPECT_THROW(Solver::RaytracingMtSolver{config}, std::invalid_argument);
+        Utils::ThreadPool utility{1};
+        EXPECT_THROW((Solver::RaytracingMtSolver{config, utility}), std::invalid_argument);
     }
 
     TEST(RaytracingMtSolverTest, ProgressIsMonotonicAndCompletes) {
@@ -171,8 +191,10 @@ namespace {
         Solver::RaytracingMtConfig config;
         config.threads = 4;
 
+        Utils::ThreadPool utility{1};
+        Solver::RaytracingMtSolver solver{config, utility};
         RecordingObserver observer;
-        (void)Solver::RaytracingMtSolver{config}.solve(scene, observer);
+        (void)solveAll(solver, scene, observer);
 
         ASSERT_EQ(observer.progress.size(), scene.transmitters().size());
         for (const auto &events: observer.progress) {
@@ -187,6 +209,74 @@ namespace {
         }
     }
 
+    // ---- Result sink ----
+
+    TEST(RaytracingSolverTest, SinkExceptionIsRethrownFromSolve) {
+        const auto scene = makeRoomsScene();
+        Utils::ThreadPool utility{1};
+        Solver::RaytracingSolver solver{Solver::RaytracingConfig{}, utility};
+        Solver::SolverObserver noop;
+
+        const auto throwingSink = [](size_t /*txIdx*/, Model::SignalMap && /*map*/) {
+            throw std::runtime_error{"sink failed"};
+        };
+        EXPECT_THROW(solver.solve(scene, noop, throwingSink), std::runtime_error);
+    }
+
+    TEST(RaytracingMtSolverTest, SinkExceptionStopsSolveAfterFirstTransmitter) {
+        const auto scene = makeRoomsScene();
+        ASSERT_GE(scene.transmitters().size(), 2U);
+
+        Solver::RaytracingMtConfig config;
+        config.threads = 4;
+        Utils::ThreadPool utility{1};
+        Solver::RaytracingMtSolver solver{config, utility};
+        Solver::SolverObserver noop;
+
+        std::atomic_size_t sinkCalls{0};
+        const auto throwingSink = [&sinkCalls](size_t /*txIdx*/, Model::SignalMap && /*map*/) {
+            ++sinkCalls;
+            throw std::runtime_error{"sink failed"};
+        };
+
+        EXPECT_THROW(solver.solve(scene, noop, throwingSink), std::runtime_error);
+        // The error from tx0 is picked up before tx1 is handed to the sink.
+        EXPECT_EQ(sinkCalls.load(), 1U);
+    }
+
+    /// Throws when tracing of the given transmitter starts, i.e. on the calling thread.
+    class ThrowingObserver final : public Solver::SolverObserver {
+    public:
+        explicit ThrowingObserver(const size_t failAt) : m_failAt(failAt) {
+        }
+
+        void onTransmitterStart(const size_t txIdx, size_t /*txTotal*/) override {
+            if (txIdx == m_failAt) throw std::runtime_error{"observer failed"};
+        }
+
+    private:
+        size_t m_failAt;
+    };
+
+    TEST(RaytracingSolverTest, TracingErrorWaitsForPendingSinkCall) {
+        const auto scene = makeRoomsScene();
+        ASSERT_GE(scene.transmitters().size(), 2U);
+
+        Utils::ThreadPool utility{1};
+        Solver::RaytracingSolver solver{Solver::RaytracingConfig{}, utility};
+        ThrowingObserver observer{1};
+
+        std::atomic_bool sinkFinished{false};
+        const auto slowSink = [&sinkFinished](size_t /*txIdx*/, Model::SignalMap && /*map*/) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{200});
+            sinkFinished = true;
+        };
+
+        EXPECT_THROW(solver.solve(scene, observer, slowSink), std::runtime_error);
+        // solve() must not return while the sink (owned by the caller) may still run on the utility thread.
+        EXPECT_TRUE(sinkFinished.load());
+    }
+
     // ---- Physics sanity ----
 
     TEST(RaytracingSolverTest, FreeSpaceMatchesFriis) {
@@ -196,12 +286,13 @@ namespace {
         const Model::Scene scene{std::move(floorPlan),
                                  {{"tx", {.x = 10.05F, .y = 10.05F}, k_frequencyHz, k_txPowerDbm}}};
 
+        Utils::ThreadPool utility{1};
+        Solver::RaytracingSolver solver{Solver::RaytracingConfig{}, utility};
         Solver::SolverObserver noop;
-        const auto maps = Solver::RaytracingSolver{Solver::RaytracingConfig{}}.solve(scene, noop);
+        const auto maps = solveAll(solver, scene, noop);
         ASSERT_EQ(maps.size(), 1U);
 
         const double wavelength = 299'792'458.0 / static_cast<double>(k_frequencyHz);
-        // Cell 80 px (8 m) to the right of the transmitter, on its row.
         const double distanceM = 8.0;
         const double expectedDbm = static_cast<double>(k_txPowerDbm) - (20.0 * std::log10(
                                                                             4.0 * std::numbers::pi * distanceM /
@@ -209,7 +300,6 @@ namespace {
         const float actualDbm = maps[0].grid()[180, 100];
         EXPECT_NEAR(actualDbm, expectedDbm, 0.1);
 
-        // No walls: nothing reflects.
         const float cornerDbm = maps[0].grid()[0, 0];
         EXPECT_TRUE(std::isfinite(cornerDbm));
     }
