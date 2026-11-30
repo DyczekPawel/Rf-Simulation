@@ -80,7 +80,6 @@ namespace RfSim::Utils {
          * @brief Queues function(args...) for execution on a worker.
          *
          * @return Future holding the result or the exception thrown by the task.
-         *
          */
         template <typename F, typename... Args>
         auto enqueue(F &&function, Args &&... args) {
@@ -88,7 +87,9 @@ namespace RfSim::Utils {
 
             std::packaged_task<ReturnType()> task(
                 [func = std::forward<F>(function), ...capturedArgs = std::forward<Args>(args)] mutable -> ReturnType {
-                    return std::invoke(std::move(func), std::move(capturedArgs)...);
+                    return [](std::decay_t<F> f, std::decay_t<Args>... a) -> ReturnType {
+                        return std::invoke(std::move(f), std::move(a)...);
+                    }(std::move(func), std::move(capturedArgs)...);
                 });
 
             std::future<ReturnType> result = task.get_future();
