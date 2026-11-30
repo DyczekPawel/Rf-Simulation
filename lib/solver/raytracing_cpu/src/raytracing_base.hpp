@@ -88,8 +88,17 @@ namespace RfSim::Solver::Detail {
                                                   Model::SignalMap &,
                                                   SolverObserver &)>;
 
+    /**
+     * @brief Traces every transmitter on the calling thread; dBm conversion and the sink call
+     *        run on utility, overlapped with tracing the next transmitter.
+     *
+     * @details At most one finished map waits for post-processing at a time. Returns only after
+     *          the sink has received the last map.
+     */
     void solvePerTransmitter(const Model::Scene &scene,
                              SolverObserver &observer,
                              const RaytracingConfig &config,
-                             const TraceAllFn &traceAll, const ResultSink& sink);
+                             const TraceAllFn &traceAll,
+                             const ResultSink &sink,
+                             Utils::ThreadPool &utility);
 }

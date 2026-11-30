@@ -4,9 +4,10 @@
 #include <rf_sim/profiling.hpp>
 
 namespace RfSim::Solver {
-    RaytracingSolver::RaytracingSolver(const RaytracingConfig &config) : m_config{config} {
+    RaytracingSolver::RaytracingSolver(const RaytracingConfig &config, Utils::ThreadPool &utility)
+        : m_config{config},
+          m_utility{utility} {
     }
-
 
     void RaytracingSolver::doSolve(const Model::Scene &scene,
                                    SolverObserver &observer,
@@ -28,6 +29,6 @@ namespace RfSim::Solver {
             return stats.metrics();
         };
 
-        Detail::solvePerTransmitter(scene, observer, m_config, traceAll, sink);
+        Detail::solvePerTransmitter(scene, observer, m_config, traceAll, sink, m_utility);
     }
 }
