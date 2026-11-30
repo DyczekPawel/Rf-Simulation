@@ -38,11 +38,13 @@ namespace RfSim::Core {
             LoggingObserver logging;
             Solver::CompositeObserver observers{logging, observer};
             Utils::ThreadPool utility{1, "Utility"};
-            Io::AsyncResultWriter resultWriter{config.outputDirectory, utility};
 
             RF_SIM_PROFILE_MESSAGE("Loading scene");
             fmt::println("  - Loading scene");
             const auto scene = loadScene(config);
+
+            // Created after the scene loads, so a bad scenario does not leave an empty output directory.
+            Io::AsyncResultWriter resultWriter{config.outputDirectory, utility};
 
             RF_SIM_PROFILE_MESSAGE("Creating solver");
             fmt::println("  - Creating solver");
@@ -71,11 +73,11 @@ namespace RfSim::Core {
 
         std::string result = "\nSimulation summary:\n";
         if (!errors.empty()) {
-            result += "\t- Errors have occurred during runtime, following result were not saved:\n\t\t" + errors;
+            result += "\t- Errors have occurred during runtime, the following results were not saved:\n\t\t" + errors;
             result += '\n';
         }
         if (!writes.empty()) {
-            result += "\t- Results were written to following files:\n\t\t" + writes;
+            result += "\t- Results were written to the following files:\n\t\t" + writes;
             result += '\n';
         } else {
             result += "\t- No results were written";
