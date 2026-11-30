@@ -4,8 +4,10 @@ rf_sim_add_test_group(solver
         ray_traversal_test
         thread_pool_test
         raytracing_solver_test
+        solver_common_test
         LIBS
         rf_sim::solver_raytracing
+        rf_sim::solver_common
         rf_sim::model
         rf_sim::utils
         INCLUDES

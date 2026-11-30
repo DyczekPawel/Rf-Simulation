@@ -1,5 +1,6 @@
 #pragma once
-#include "rf_sim/solver/api/polarization.hpp"
+#include <rf_sim/solver/api/polarization.hpp>
+#include <rf_sim/solver/common/units.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -10,8 +11,6 @@
 #include <utility>
 
 namespace RfSim::Solver {
-    inline constexpr float k_speedOfLight = 299'792'458.0F;
-
     struct MaterialPhysics {
         std::complex<float> eta; ///< complex relative permittivity (ITU-R P.2040)
         std::complex<float> n;   ///< complex refractive index
@@ -22,14 +21,10 @@ namespace RfSim::Solver {
             eta = {epsilonR, -17.98F * sigma / frequencyGhz};
             n = std::sqrt(eta);
 
-            const float k0 = 2.0F * std::numbers::pi_v<float> * frequency / k_speedOfLight;
+            const float k0 = 2.0F * std::numbers::pi_v<float> * frequency / Common::k_speedOfLight;
             attenuationPerM = 2.0F * k0 * std::abs(n.imag());
         }
     };
-
-    inline float dbmToMw(const float dbm) noexcept {
-        return std::pow(10.F, dbm / 10.F);
-    }
 
     inline float reflectance(const MaterialPhysics &m1,
                              const MaterialPhysics &m2,

@@ -1,53 +1,16 @@
 #include "raytracing_base.hpp"
 
+#include <rf_sim/solver/common/fspl.hpp>
+#include <rf_sim/solver/common/per_transmitter.hpp>
 #include <rf_sim/profiling.hpp>
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <numbers>
 #include <optional>
-#include <future>
-
-#include <fmt/format.h>
 
 namespace RfSim::Solver::Detail {
     namespace {
-        /**
-           * @brief Waits in its destructor for the post-processing task still running on the utility thread.
-           *
-           * @details The task calls the sink, which is owned by the caller of solvePerTransmitter. If tracing
-           *          throws, unwinding must not leave solvePerTransmitter while the task may still call it.
-           *          wait() does not rethrow, so the original exception keeps propagating.
-           */
-        class PendingTaskGuard {
-        public:
-            explicit PendingTaskGuard(std::future<void> &task) noexcept : m_task(task) {
-            }
-
-            ~PendingTaskGuard() {
-                if (m_task.valid()) m_task.wait();
-            }
-
-            PendingTaskGuard(const PendingTaskGuard &) = delete;
-            PendingTaskGuard &operator=(const PendingTaskGuard &) = delete;
-            PendingTaskGuard(PendingTaskGuard &&) = delete;
-            PendingTaskGuard &operator=(PendingTaskGuard &&) = delete;
-
-        private:
-            std::future<void> &m_task;
-        };
-
-        void convertMwToDbm(Model::SignalMap &map) {
-            RF_SIM_PROFILE_FUNCTION();
-
-            for (auto &cell: map.grid()) {
-                cell = cell > 0.0F
-                           ? 10.0F * std::log10(cell)
-                           : -std::numeric_limits<float>::infinity();
-            }
-        }
-
         Model::MaterialId materialAt(const TraceContext &ctx, const Vec2D<int> c) {
             return ctx.matGrid[static_cast<size_t>(c.x), static_cast<size_t>(c.y)];
         }
@@ -195,8 +158,8 @@ namespace RfSim::Solver::Detail {
                 const float halfAtt = alpha > 0.F ? std::exp(-0.5F * alpha * (tExitM - tEntryM)) : 1.F;
                 ray.gain *= halfAtt;
 
-                const float distM = std::max(ray.distanceOffset + (0.5F * (tEntryM + tExitM)), ctx.wavelength);
-                const float powerMw = ctx.fsplNumeratorMw * ray.gain / (distM * distM);
+                const float distM = ray.distanceOffset + (0.5F * (tEntryM + tExitM));
+                const float powerMw = Common::fsplMw(ctx.fsplNumeratorMw * ray.gain, distM, ctx.wavelength);
 
                 [[maybe_unused]] const unsigned retries = writer.write(static_cast<size_t>(cell.x),
                                                                        static_cast<size_t>(cell.y),
@@ -236,16 +199,13 @@ namespace RfSim::Solver::Detail {
         TraceContext makeTraceContext(const Model::FloorPlan &fp,
                                       const Model::Transmitter &tx,
                                       const RaytracingConfig &config) {
-            const float wavelength = k_speedOfLight / tx.frequencyHz();
-            const float k = wavelength / (4.F * std::numbers::pi_v<float>);
-
             return {
                 .matGrid = fp.materialGrid(),
                 .matPhys = preProcessMats(fp.materials(), tx.frequencyHz()),
                 .pixelsPerMeter = fp.pixelsPerMeter(),
-                .fsplNumeratorMw = dbmToMw(tx.powerDbm()) * k * k,
-                .wavelength = wavelength,
-                .minPowerMw = dbmToMw(config.minPowerDbm),
+                .fsplNumeratorMw = Common::fsplNumeratorMw(tx.powerDbm(), tx.frequencyHz()),
+                .wavelength = Common::wavelength(tx.frequencyHz()),
+                .minPowerMw = Common::dbmToMw(config.minPowerDbm),
                 .maxBounces = config.maxBounces,
                 .polarization = config.polarization,
             };
@@ -325,36 +285,20 @@ namespace RfSim::Solver::Detail {
                              const ResultSink &sink,
                              Utils::ThreadPool &utility) {
         const auto &fp = scene.floorPlan();
-        const auto &txs = scene.transmitters();
 
-        std::future<void> postProcess;
-        const PendingTaskGuard guard{postProcess};
-
-        for (size_t txIdx = 0; txIdx < txs.size(); ++txIdx) {
-            RF_SIM_PROFILE_SCOPE_DYN("Transmitter", fmt::format("Transmitter {}", txIdx));
-            observer.onTransmitterStart(txIdx, txs.size());
-
-            const auto ctx = makeTraceContext(fp, txs[txIdx], config);
-            const auto rays = getInitialRays(fp, txs[txIdx]);
+        const auto solveOne = [&](size_t /*txIdx*/, const Model::Transmitter &tx, SolverObserver &obs) {
+            const auto ctx = makeTraceContext(fp, tx, config);
+            const auto rays = getInitialRays(fp, tx);
             Model::SignalMap signalMap{fp.width(), fp.height(), fp.pixelsPerMeter()};
 
-            const auto metrics = traceAll(ctx, rays, signalMap, observer);
-            observer.onTransmitterFinish(txIdx, metrics);
+            const auto metrics = traceAll(ctx, rays, signalMap, obs);
+            return Common::TransmitterResult{
+                .powerMw = std::move(signalMap),
+                .metrics = {metrics.begin(), metrics.end()},
+            };
+        };
 
-            if (postProcess.valid()) {
-                RF_SIM_PROFILE_SCOPE("Waiting for post-processing");
-                postProcess.get();
-            }
-
-            postProcess = utility.enqueue([&sink, txIdx, map = std::move(signalMap)] mutable {
-                RF_SIM_PROFILE_SCOPE("Post-processing");
-                convertMwToDbm(map);
-                sink(txIdx, std::move(map));
-            });
-        }
-
-        if (postProcess.valid()) postProcess.get();
+        Common::solvePerTransmitter(scene, observer, solveOne, sink, utility);
     }
-
 
 }
