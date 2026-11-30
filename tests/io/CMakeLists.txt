@@ -1,5 +1,6 @@
 rf_sim_add_test_group(io
         TESTS
+        async_result_writer_test
         materials_io_test
         image_io_test
         simulation_config_io_test
