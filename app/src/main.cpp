@@ -58,7 +58,8 @@ int main(const int argc, char *const*argv) {
         SPDLOG_INFO("Scenario: {}", scenarioDir.string());
         const auto config = Core::loadConfig(argv[1]);
         App::CliProgress progress;
-        (void)Core::runSimulation(config, progress);
+        const auto results = Core::runSimulation(config, progress);
+        std::cout << results << std::flush;
     } catch (const std::exception &e) {
         SPDLOG_CRITICAL("{}", e.what());
         return EXIT_FAILURE;

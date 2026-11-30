@@ -4,9 +4,11 @@
 #include <rf_sim/solver/api/composite_observer.hpp>
 #include <rf_sim/visualization/render.hpp>
 #include <rf_sim/core/simulation.hpp>
+#include <rf_sim/io/async_result_writer.hpp>
 #include <rf_sim/io/image_io.hpp>
 #include <rf_sim/io/materials_io.hpp>
 #include <rf_sim/io/transmitters_io.hpp>
+#include <rf_sim/utils/thread_pool.hpp>
 #include <rf_sim/profiling.hpp>
 
 #include <fmt/format.h>
@@ -29,57 +31,61 @@ namespace RfSim::Core {
         return Detail::withContext("loadScene", load);
     }
 
-    void writeResults(const SimulationResult &result, const std::filesystem::path &outputDirectory) {
+    std::string runSimulation(const SimulationConfig &config, Solver::SolverObserver &observer) {
         RF_SIM_PROFILE_FUNCTION();
 
-        const auto write = [&] {
-            std::filesystem::create_directories(outputDirectory);
-
-            for (size_t i = 0; i < result.signalMaps.size(); ++i) {
-                const auto image = renderSignalMap(result.scene.floorPlan(), result.signalMaps[i]);
-                Io::saveImage(outputDirectory / fmt::format("signal_tx{}.png", i), image);
-            }
-        };
-
-        Detail::withContext("writeResults: " + outputDirectory.string(), write);
-    }
-
-    SimulationResult runSimulation(const SimulationConfig &config, Solver::SolverObserver &observer) {
-        RF_SIM_PROFILE_FUNCTION();
-
-        const auto run = [&] {
+        const auto run = [&] -> std::pair<std::string, std::string> {
             LoggingObserver logging;
             Solver::CompositeObserver observers{logging, observer};
+            Utils::ThreadPool utility{1, "Utility"};
+            Io::AsyncResultWriter resultWriter{config.outputDirectory, utility};
 
             RF_SIM_PROFILE_MESSAGE("Loading scene");
             fmt::println("  - Loading scene");
-            auto scene = loadScene(config);
+            const auto scene = loadScene(config);
 
             RF_SIM_PROFILE_MESSAGE("Creating solver");
             fmt::println("  - Creating solver");
-            const auto solver = Solver::createSolver(config.solver);
+            const auto solver = Solver::createSolver(config.solver, utility);
             fmt::println("  - Solver: {}", solver->name());
 
+            // Runs on the utility thread.
+            const auto resultSink = [&](const size_t txIdx, Model::SignalMap &&signalMap) {
+                RF_SIM_PROFILE_SCOPE("Render signal map");
+                auto image = renderSignalMap(scene.floorPlan(), signalMap);
+                resultWriter.submit(txIdx, std::move(image));
+            };
+
             const auto solve = [&] {
-                return solver->solve(scene, observers);
+                solver->solve(scene, observers, resultSink);
             };
 
             RF_SIM_PROFILE_MESSAGE("Running simulation");
             fmt::println("\nRunning simulation...");
-            auto signalMaps = Detail::withContext("solver '" + solver->name() + "'", solve);
+            Detail::withContext("solver '" + solver->name() + "'", solve);
 
-            SimulationResult result{.scene = std::move(scene), .signalMaps = std::move(signalMaps)};
-
-            RF_SIM_PROFILE_MESSAGE("Writing results");
-            fmt::println("Writing results");
-            writeResults(result, config.outputDirectory);
-            return result;
+            return resultWriter.finish();
         };
 
-        return Detail::withContext("runSimulation", run);
+        const auto [writes, errors] = Detail::withContext("runSimulation", run);
+
+        std::string result = "\nSimulation summary:\n";
+        if (!errors.empty()) {
+            result += "\t- Errors have occurred during runtime, following result were not saved:\n\t\t" + errors;
+            result += '\n';
+        }
+        if (!writes.empty()) {
+            result += "\t- Results were written to following files:\n\t\t" + writes;
+            result += '\n';
+        } else {
+            result += "\t- No results were written";
+            result += '\n';
+        }
+        result += '\n';
+        return result;
     }
 
-    SimulationResult runSimulation(const SimulationConfig &config) {
+    std::string runSimulation(const SimulationConfig &config) {
         Solver::SolverObserver noop;
         return runSimulation(config, noop);
     }
