@@ -1,5 +1,6 @@
 #pragma once
 #include <rf_sim/solver/api/raytracing_config.hpp>
+#include <rf_sim/solver/api/fdtd_config.hpp>
 
 #include <filesystem>
 #include <optional>
@@ -80,4 +81,17 @@ namespace RfSim::Io {
      *         (including "threads": 0).
      */
     [[nodiscard]] Solver::RaytracingMtConfig loadRaytracingMtConfig(const std::filesystem::path &path);
+
+    /**
+     * @brief Loads "solver.params" of the simulation config file as FDTD parameters.
+     *
+     * @details Every parameter is optional; a missing one (or the whole "params" object)
+     *          keeps the FdtdConfig default. Does not check "solver.type".
+     *          Supported keys: "cells_per_wavelength" (positive), "courant_factor" (0, 1],
+     *          "max_transits" (positive), "max_memory_mib" (unsigned),
+     *          "smoothing_wavelengths" (0 or more).
+     *
+     * @throws std::runtime_error if the file cannot be read or a present parameter is invalid.
+     */
+    [[nodiscard]] Solver::FdtdConfig loadFdtdConfig(const std::filesystem::path &path);
 }

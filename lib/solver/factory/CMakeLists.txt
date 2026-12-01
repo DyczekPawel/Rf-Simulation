@@ -8,4 +8,5 @@ rf_sim_add_library(solver_factory
         rf_sim::utils
         PRIVATE_DEPS
         rf_sim::solver_raytracing
+        rf_sim::solver_fdtd
 )

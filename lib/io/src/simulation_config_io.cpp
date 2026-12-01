@@ -23,6 +23,13 @@ namespace RfSim::Io {
         // Raytracing multithreaded key names (inherits base raytracing params)
         constexpr std::string_view k_threads = "threads";
 
+        // FDTD params key names
+        constexpr std::string_view k_cellsPerWavelength = "cells_per_wavelength";
+        constexpr std::string_view k_courantFactor = "courant_factor";
+        constexpr std::string_view k_maxTransits = "max_transits";
+        constexpr std::string_view k_maxMemoryMib = "max_memory_mib";
+        constexpr std::string_view k_smoothingWavelengths = "smoothing_wavelengths";
+
         std::filesystem::path requirePath(const nlohmann::json &json, const std::string_view key) {
             const auto value = Detail::require<std::string>(json, key);
             if (value.empty()) throw std::runtime_error("'" + std::string(key) + "' must not be empty");
@@ -97,6 +104,46 @@ namespace RfSim::Io {
         }
 
         /**
+         * @brief Parses "solver.params" for the FDTD solver; missing keys keep the defaults.
+         */
+        Solver::FdtdConfig parseFdtdParams(const nlohmann::json &params) {
+            if (!params.is_object()) throw std::runtime_error("must be an object");
+            Detail::rejectUnknownKeys(params,
+                                      {k_cellsPerWavelength,
+                                       k_courantFactor,
+                                       k_maxTransits,
+                                       k_maxMemoryMib,
+                                       k_smoothingWavelengths});
+
+            Solver::FdtdConfig config;
+            config.cellsPerWavelength = Detail::getOr<decltype(config.cellsPerWavelength)>(params,
+                k_cellsPerWavelength,
+                config.cellsPerWavelength);
+            config.courantFactor = Detail::getOr<decltype(config.courantFactor)>(params,
+                k_courantFactor,
+                config.courantFactor);
+            config.maxTransits = Detail::getOr<decltype(config.maxTransits)>(params, k_maxTransits, config.maxTransits);
+            config.maxMemoryMiB = Detail::getOr<decltype(config.maxMemoryMiB)>(params,
+                                                                               k_maxMemoryMib,
+                                                                               config.maxMemoryMiB);
+            config.smoothingWavelengths = Detail::getOr<decltype(config.smoothingWavelengths)>(
+                params,
+                k_smoothingWavelengths,
+                config.smoothingWavelengths);
+
+            if (!(config.cellsPerWavelength > 0.0F))
+                throw std::runtime_error("'" + std::string(k_cellsPerWavelength) + "' must be positive");
+            if (!(config.courantFactor > 0.0F && config.courantFactor <= 1.0F))
+                throw std::runtime_error("'" + std::string(k_courantFactor) + "' must be in (0, 1]");
+            if (!(config.maxTransits > 0.0F))
+                throw std::runtime_error("'" + std::string(k_maxTransits) + "' must be positive");
+            if (!(config.smoothingWavelengths >= 0.0F))
+                throw std::runtime_error("'" + std::string(k_smoothingWavelengths) + "' must not be negative");
+
+            return config;
+        }
+
+        /**
          * @brief Reads "solver.params" from the simulation file and parses it with parse;
          *        a missing "params" object yields a default-constructed Config.
          */
@@ -152,5 +199,10 @@ namespace RfSim::Io {
     Solver::RaytracingMtConfig loadRaytracingMtConfig(const std::filesystem::path &path) {
         RF_SIM_PROFILE_FUNCTION();
         return loadSolverParams<Solver::RaytracingMtConfig>(path, "loadRaytracingMtConfig", parseRaytracingMtParams);
+    }
+
+    Solver::FdtdConfig loadFdtdConfig(const std::filesystem::path &path) {
+        RF_SIM_PROFILE_FUNCTION();
+        return loadSolverParams<Solver::FdtdConfig>(path, "loadFdtdConfig", parseFdtdParams);
     }
 }

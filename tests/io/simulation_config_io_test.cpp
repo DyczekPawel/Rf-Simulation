@@ -10,6 +10,7 @@
 namespace {
     using RfSim::Io::loadRaytracingConfig;
     using RfSim::Io::loadRaytracingMtConfig;
+    using RfSim::Io::loadFdtdConfig;
     using RfSim::Solver::Polarization;
     using RfSim::Test::TempDir;
 
@@ -86,5 +87,47 @@ namespace {
             EXPECT_NE(message.find("loadRaytracingMtConfig"), std::string::npos) << message;
             EXPECT_NE(message.find("threads"), std::string::npos) << message;
         }
+    }
+
+    using LoadFdtdParamsTest = LoadRaytracingParamsTest;
+
+    TEST_F(LoadFdtdParamsTest, LoadsAllKeys) {
+        const auto config = loadFdtdConfig(writeSolver(R"({
+            "type": "fdtd_cpu",
+            "params": {"cells_per_wavelength": 20, "courant_factor": 0.9, "max_transits": 5, "max_memory_mib": 1024,
+                       "smoothing_wavelengths": 0}
+        })"));
+
+        EXPECT_FLOAT_EQ(config.cellsPerWavelength, 20.0F);
+        EXPECT_FLOAT_EQ(config.courantFactor, 0.9F);
+        EXPECT_FLOAT_EQ(config.maxTransits, 5.0F);
+        EXPECT_EQ(config.maxMemoryMiB, 1024U);
+        EXPECT_FLOAT_EQ(config.smoothingWavelengths, 0.0F);
+    }
+
+    TEST_F(LoadFdtdParamsTest, MissingParamsKeepDefaults) {
+        const auto config = loadFdtdConfig(writeSolver(R"({"type": "fdtd_cpu"})"));
+        const RfSim::Solver::FdtdConfig defaults;
+
+        EXPECT_FLOAT_EQ(config.cellsPerWavelength, defaults.cellsPerWavelength);
+        EXPECT_FLOAT_EQ(config.courantFactor, defaults.courantFactor);
+        EXPECT_FLOAT_EQ(config.maxTransits, defaults.maxTransits);
+        EXPECT_EQ(config.maxMemoryMiB, defaults.maxMemoryMiB);
+        EXPECT_FLOAT_EQ(config.smoothingWavelengths, defaults.smoothingWavelengths);
+    }
+
+    TEST_F(LoadFdtdParamsTest, RejectsCourantFactorAboveOne) {
+        const auto path = writeSolver(R"({"type": "fdtd_cpu", "params": {"courant_factor": 1.5}})");
+        EXPECT_THROW((void)loadFdtdConfig(path), std::runtime_error);
+    }
+
+    TEST_F(LoadFdtdParamsTest, RejectsNegativeSmoothing) {
+        const auto path = writeSolver(R"({"type": "fdtd_cpu", "params": {"smoothing_wavelengths": -1}})");
+        EXPECT_THROW((void)loadFdtdConfig(path), std::runtime_error);
+    }
+
+    TEST_F(LoadFdtdParamsTest, RejectsRaytracingKeys) {
+        const auto path = writeSolver(R"({"type": "fdtd_cpu", "params": {"max_bounces": 3}})");
+        EXPECT_THROW((void)loadFdtdConfig(path), std::runtime_error);
     }
 }
