@@ -186,6 +186,38 @@ namespace {
                          observer.finished.at("time steps"));
     }
 
+    TEST(FdtdSolverTest, ConvergenceEndsRunEarlyWithSameResult) {
+        auto config = fastConfig();
+        config.maxTransits = 10.0F;
+        auto fullConfig = config;
+        fullConfig.convergenceDb = 0.0F;
+
+        RecordingObserver converging;
+        RecordingObserver full;
+        const auto early = solve(makeScene(k_absorber, 65, 5), config, converging);
+        const auto reference = solve(makeScene(k_absorber, 65, 5), fullConfig, full);
+
+        EXPECT_EQ(converging.finished.at("converged"), 1.0);
+        EXPECT_LT(converging.finished.at("time steps"), full.finished.at("time steps") / 2.0);
+        EXPECT_LT(converging.finished.at("window change [dB]"), static_cast<double>(config.convergenceDb));
+        EXPECT_EQ(converging.progress.back().done, converging.progress.back().total);
+
+        for (const double r: {0.4, 0.8}) {
+            EXPECT_NEAR(ringDbm(early, r), ringDbm(reference, r), 0.2) << "r = " << r << " m";
+        }
+    }
+
+    TEST(FdtdSolverTest, ZeroConvergenceThresholdRunsMaxTransits) {
+        auto config = fastConfig();
+        config.convergenceDb = 0.0F;
+
+        RecordingObserver observer;
+        (void)solve(makeScene(), config, observer);
+
+        EXPECT_EQ(observer.finished.at("converged"), 0.0);
+        EXPECT_EQ(observer.progress.back().done, observer.progress.back().total);
+    }
+
     TEST(FdtdSolverTest, MemoryLimitFailsBeforeSolving) {
         Solver::FdtdConfig config; // default resolution: 241 x 241 cells, about 2.5 MiB
         config.maxMemoryMiB = 1;

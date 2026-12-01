@@ -32,6 +32,7 @@ namespace RfSim::Io {
         constexpr std::string_view k_maxTransits = "max_transits";
         constexpr std::string_view k_maxMemoryMib = "max_memory_mib";
         constexpr std::string_view k_smoothingWavelengths = "smoothing_wavelengths";
+        constexpr std::string_view k_convergenceDb = "convergence_db";
 
         std::filesystem::path requirePath(const nlohmann::json &json, const std::string_view key) {
             const auto value = Detail::require<std::string>(json, key);
@@ -128,7 +129,8 @@ namespace RfSim::Io {
                                        k_courantFactor,
                                        k_maxTransits,
                                        k_maxMemoryMib,
-                                       k_smoothingWavelengths});
+                                       k_smoothingWavelengths,
+                                       k_convergenceDb});
 
             Solver::FdtdConfig config;
             config.cellsPerWavelength = Detail::getOr<decltype(config.cellsPerWavelength)>(params,
@@ -145,6 +147,9 @@ namespace RfSim::Io {
                 params,
                 k_smoothingWavelengths,
                 config.smoothingWavelengths);
+            config.convergenceDb = Detail::getOr<decltype(config.convergenceDb)>(params,
+                                                                                 k_convergenceDb,
+                                                                                 config.convergenceDb);
 
             if (!(config.cellsPerWavelength > 0.0F))
                 throw std::runtime_error("'" + std::string(k_cellsPerWavelength) + "' must be positive");
@@ -154,6 +159,8 @@ namespace RfSim::Io {
                 throw std::runtime_error("'" + std::string(k_maxTransits) + "' must be positive");
             if (!(config.smoothingWavelengths >= 0.0F))
                 throw std::runtime_error("'" + std::string(k_smoothingWavelengths) + "' must not be negative");
+            if (!(config.convergenceDb >= 0.0F))
+                throw std::runtime_error("'" + std::string(k_convergenceDb) + "' must not be negative");
 
             return config;
         }

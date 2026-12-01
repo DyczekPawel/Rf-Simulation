@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 #include <fmt/format.h>
@@ -17,16 +18,24 @@
 namespace RfSim::Solver::Detail {
     namespace {
         constexpr std::size_t k_rampPeriods = 3;   ///< smooth source switch-on
-        constexpr std::size_t k_phasorPeriods = 4; ///< steady-state amplitude averaged over the last periods
+        constexpr std::size_t k_phasorPeriods = 4; ///< the amplitude is measured over windows of this many periods
         /// ez, hx, hy, ca, cb, phasorRe, phasorIm, plus two power maps while toSignalMap smooths the result
         constexpr std::size_t k_arraysPerCell = 9;
 
-        /// Calibration grid half-size and measuring ring, in wavelengths. 14 periods end before
-        /// the reflection from the grid edge comes back to the ring.
+        /// Calibration grid half-size and measuring ring, in wavelengths. 16 periods (4 phasor windows)
+        /// end before the reflection from the grid edge comes back to the ring.
         constexpr float k_calibrationHalfSize = 16.0F;
         constexpr float k_calibrationRingInner = 3.0F;
         constexpr float k_calibrationRingOuter = 6.0F;
-        constexpr std::size_t k_calibrationPeriods = 14;
+        constexpr std::size_t k_calibrationPeriods = 16;
+
+        /// Convergence is checked on blocks about half a wavelength wide, so interference nulls,
+        /// where a tiny change is many dB, do not decide it.
+        constexpr float k_convergenceBlockWavelengths = 0.5F;
+        /// Share of blocks that must have settled within config.convergenceDb.
+        constexpr float k_convergedShare = 0.95F;
+        /// Before the wave has crossed the whole plan once, unreached blocks would look settled.
+        constexpr float k_minTransitsBeforeConvergence = 1.0F;
 
         float toFloat(const std::size_t value) noexcept {
             return static_cast<float>(value);
@@ -80,17 +89,23 @@ namespace RfSim::Solver::Detail {
             }
         }
 
+        /// Time steps a wave needs to cross the grid diagonal.
+        float transitSteps(const GridSpec &spec) noexcept {
+            const float diagonalM = spec.dx * std::hypot(toFloat(spec.width), toFloat(spec.height));
+            return diagonalM / (Common::k_speedOfLight * spec.dt);
+        }
+
         Simulation makeSimulation(const Model::FloorPlan &fp, const Model::Transmitter &tx, const FdtdConfig &config) {
             RF_SIM_PROFILE_FUNCTION();
 
             const GridSpec spec = makeGridSpec(fp, tx.frequencyHz(), config);
 
-            // maxTransits crossings of the grid diagonal, rounded up to whole periods
-            const float diagonalM = spec.dx * std::hypot(toFloat(spec.width), toFloat(spec.height));
-            const float transitSteps = diagonalM / (Common::k_speedOfLight * spec.dt);
-            const auto periods = std::max(
+            // maxTransits crossings of the grid diagonal, rounded up to whole phasor windows
+            const auto requested = std::max(
                 k_rampPeriods + k_phasorPeriods,
-                static_cast<std::size_t>(std::ceil(config.maxTransits * transitSteps / toFloat(spec.stepsPerPeriod))));
+                static_cast<std::size_t>(std::ceil(config.maxTransits * transitSteps(spec) /
+                                                   toFloat(spec.stepsPerPeriod))));
+            const std::size_t periods = (requested + k_phasorPeriods - 1) / k_phasorPeriods * k_phasorPeriods;
 
             const auto [txX, txY] = tx.positionM();
             Simulation sim{spec, spec.cellX(txX), spec.cellY(txY), periods * spec.stepsPerPeriod};
@@ -144,28 +159,41 @@ namespace RfSim::Solver::Detail {
             sim.fields.ez[sim.sourceX, sim.sourceY] += ramp * std::sin(phase);
         }
 
-        /// In the last k_phasorPeriods periods, adds Ez at 0, 90, 180 and 270 degrees as +re, +im, -re, -im.
+        /**
+         * @brief Phasor of the current window of k_phasorPeriods periods: adds Ez at 0, 90, 180 and 270 degrees
+         *        as +re, +im, -re, -im.
+         *
+         * @details Windows follow each other from step 0; the first sample of a window replaces the sums of
+         *          the previous one, so after a whole window the phasor holds exactly that window.
+         */
         void samplePhasor(Simulation &sim, const std::size_t step) {
-            const std::size_t first = sim.totalSteps - (k_phasorPeriods * sim.spec.stepsPerPeriod);
             const std::size_t quarter = sim.spec.stepsPerPeriod / 4;
-            if (step < first || (step - first) % quarter != 0) return;
+            const std::size_t offset = step % (k_phasorPeriods * sim.spec.stepsPerPeriod);
+            if (offset % quarter != 0) return;
 
             RF_SIM_PROFILE_SCOPE("Sample phasor");
-            if (step == first)
-                RF_SIM_PROFILE_MESSAGE("FDTD: steady-state window starts");
 
-            const std::size_t q = ((step - first) / quarter) % 4;
+            const std::size_t q = (offset / quarter) % 4;
             AlignedField2D &target = q % 2 == 0 ? sim.phasorRe : sim.phasorIm;
             const float sign = q < 2 ? 1.0F : -1.0F;
 
             for (std::size_t y = 0; y < sim.spec.height; ++y) {
-                for (std::size_t x = 0; x < sim.spec.width; ++x) {
-                    target[x, y] += sign * sim.fields.ez[x, y];
+                const auto row = static_cast<std::ptrdiff_t>(y);
+                const float *ez = sim.fields.ez.row(row);
+                float *acc = target.row(row);
+                if (offset == 0) { // new window: q == 0, so target is phasorRe
+                    float *im = sim.phasorIm.row(row);
+                    for (std::size_t x = 0; x < sim.spec.width; ++x) {
+                        acc[x] = ez[x];
+                        im[x] = 0.0F;
+                    }
+                } else {
+                    for (std::size_t x = 0; x < sim.spec.width; ++x) acc[x] += sign * ez[x];
                 }
             }
         }
 
-        /// Steady-state amplitude squared; one period of A * cos(wt + phi) gives |(re, im)| = 2A.
+        /// Amplitude squared over the last whole window; one period of A * cos(wt + phi) gives |(re, im)| = 2A.
         float phasorPower(const Simulation &sim, const std::size_t x, const std::size_t y) noexcept {
             constexpr float scale = 2.0F * static_cast<float>(k_phasorPeriods);
             const float re = sim.phasorRe[x, y];
@@ -255,6 +283,52 @@ namespace RfSim::Solver::Detail {
 
             stats.fieldEnergy = energy;
             stats.maxField = maxField;
+        }
+
+        /// Side [cells] of the convergence blocks.
+        std::size_t convergenceBlock(const GridSpec &spec) noexcept {
+            const float cells = k_convergenceBlockWavelengths * Common::wavelength(spec.frequencyHz) / spec.dx;
+            return std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(cells)));
+        }
+
+        /// Sum of phasorPower over blocks of block x block cells, row by row.
+        std::vector<float> blockPower(const Simulation &sim, const std::size_t block) {
+            RF_SIM_PROFILE_FUNCTION();
+
+            const std::size_t blocksX = (sim.spec.width + block - 1) / block;
+            const std::size_t blocksY = (sim.spec.height + block - 1) / block;
+            std::vector<double> sums(blocksX * blocksY, 0.0);
+            for (std::size_t y = 0; y < sim.spec.height; ++y) {
+                double *blockRow = sums.data() + ((y / block) * blocksX);
+                for (std::size_t x = 0; x < sim.spec.width; ++x) {
+                    blockRow[x / block] += static_cast<double>(phasorPower(sim, x, y));
+                }
+            }
+            return {sums.begin(), sums.end()};
+        }
+
+        /**
+         * @brief Change [dB] between two windows that k_convergedShare of the blocks stay within.
+         *
+         * @details Blocks with no field in either window (perfect conductors) are skipped; a block with field
+         *          in only one of them has not settled.
+         */
+        float windowChangeDb(const std::vector<float> &previous, const std::vector<float> &current) {
+            std::vector<float> changes;
+            changes.reserve(current.size());
+            for (std::size_t i = 0; i < current.size(); ++i) {
+                if (previous[i] == 0.0F && current[i] == 0.0F) continue;
+                changes.push_back(previous[i] == 0.0F || current[i] == 0.0F
+                                      ? std::numeric_limits<float>::infinity()
+                                      : std::abs(10.0F * std::log10(current[i] / previous[i])));
+            }
+            if (changes.empty()) return 0.0F;
+
+            const auto rank = std::min(changes.size() - 1,
+                                       static_cast<std::size_t>(k_convergedShare * toFloat(changes.size())));
+            const auto it = changes.begin() + static_cast<std::ptrdiff_t>(rank);
+            std::ranges::nth_element(changes, it);
+            return *it;
         }
 
         /// Received power [mW] of every cell, row by row: P = FSPL(r) * |E|^2 * r / C, exactly FSPL in free space.
@@ -398,7 +472,12 @@ namespace RfSim::Solver::Detail {
             FdtdStats stats = makeStats(sim, calibration, smoothing);
 
             const std::size_t period = sim.spec.stepsPerPeriod;
+            const std::size_t window = k_phasorPeriods * period;
             const std::size_t cellsPerPeriod = sim.spec.width * sim.spec.height * period;
+            const std::size_t block = convergenceBlock(sim.spec);
+            const auto minSteps = static_cast<std::size_t>(k_minTransitsBeforeConvergence * transitSteps(sim.spec));
+            std::vector<float> previousBlocks;
+
             for (std::size_t step = 0; step < sim.totalSteps; step += period) {
                 RF_SIM_PROFILE_SCOPE("Period");
                 RF_SIM_PROFILE_ZONE_VALUE(step / period);
@@ -410,7 +489,25 @@ namespace RfSim::Solver::Detail {
 
                 RF_SIM_PROFILE_PLOT("FDTD field energy", stats.fieldEnergy);
                 RF_SIM_PROFILE_PLOT("FDTD max |Ez|", stats.maxField);
-                obs.onProgress({.done = stats.stepsDone, .total = sim.totalSteps, .metrics = stats.metrics()});
+
+                if (stats.stepsDone % window == 0) { // a phasor window has just ended
+                    auto blocks = blockPower(sim, block);
+                    if (!previousBlocks.empty()) {
+                        stats.windowChangeDb = windowChangeDb(previousBlocks, blocks);
+                        RF_SIM_PROFILE_PLOT("FDTD window change [dB]", stats.windowChangeDb);
+                        stats.converged = config.convergenceDb > 0.0F && stats.stepsDone >= minSteps &&
+                                          stats.windowChangeDb < config.convergenceDb;
+                    }
+                    previousBlocks = std::move(blocks);
+                }
+
+                // once converged the run ends here, so the total shrinks to what was done
+                const std::size_t total = stats.converged ? stats.stepsDone : sim.totalSteps;
+                obs.onProgress({.done = stats.stepsDone, .total = total, .metrics = stats.metrics()});
+                if (stats.converged) {
+                    RF_SIM_PROFILE_MESSAGE("FDTD: converged");
+                    break;
+                }
             }
 
             const auto metrics = stats.metrics();

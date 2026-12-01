@@ -101,7 +101,7 @@ namespace RfSim::Io {
      *          keeps the FdtdConfig default. Does not check "solver.type".
      *          Supported keys: "cells_per_wavelength" (positive), "courant_factor" (0, 1],
      *          "max_transits" (positive), "max_memory_mib" (unsigned),
-     *          "smoothing_wavelengths" (0 or more).
+     *          "smoothing_wavelengths" (0 or more), "convergence_db" (0 or more).
      *
      * @throws std::runtime_error if the file cannot be read or a present parameter is invalid.
      */

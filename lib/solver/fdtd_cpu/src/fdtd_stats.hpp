@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <inplace_vector>
+#include <limits>
 
 namespace RfSim::Solver::Detail {
     inline constexpr size_t k_maxFdtdMetrics = 16;
@@ -28,6 +29,10 @@ namespace RfSim::Solver::Detail {
         double fieldEnergy = 0.0; ///< sum of Ez^2 + Hx^2 + Hy^2 in normalized units
         float maxField = 0.0F;    ///< max |Ez|; growing without bound means instability
 
+        // Convergence, checked after every phasor window
+        float windowChangeDb = std::numeric_limits<float>::infinity(); ///< inf until two windows were compared
+        bool converged = false;
+
         [[nodiscard]] FdtdMetrics metrics() const noexcept {
             return {{
                 {.name = "grid width", .value = static_cast<double>(gridWidth)},
@@ -43,6 +48,8 @@ namespace RfSim::Solver::Detail {
                 {.name = "cell updates", .value = static_cast<double>(cellUpdates)},
                 {.name = "field energy", .value = fieldEnergy},
                 {.name = "max |Ez|", .value = static_cast<double>(maxField)},
+                {.name = "window change [dB]", .value = static_cast<double>(windowChangeDb)},
+                {.name = "converged", .value = converged ? 1.0 : 0.0},
             }};
         }
     };

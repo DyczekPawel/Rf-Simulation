@@ -11,8 +11,13 @@ namespace RfSim::Solver {
         /// Time step as a fraction of the 2D stability limit (S <= courantFactor / sqrt(2)).
         float courantFactor = 0.95F;
 
-        /// Simulated time, in multiples of the time a wave needs to cross the floor plan diagonal.
+        /// Upper limit of the simulated time, in multiples of the time a wave needs to cross the floor plan
+        /// diagonal. The run usually ends earlier, once the result has converged (see convergenceDb).
         float maxTransits = 20.0F;
+
+        /// The run ends once, between two consecutive 4-period windows, 95% of the plan (in half-wavelength
+        /// blocks) changed by less than this many dB. 0 always runs maxTransits.
+        float convergenceDb = 0.05F;
 
         size_t maxMemoryMiB = 8'192; // Default 8GiB
 

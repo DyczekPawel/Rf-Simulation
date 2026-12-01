@@ -96,7 +96,7 @@ namespace {
         const auto config = loadFdtdConfig(writeSolver(R"({
             "type": "fdtd_cpu",
             "params": {"cells_per_wavelength": 20, "courant_factor": 0.9, "max_transits": 5, "max_memory_mib": 1024,
-                       "smoothing_wavelengths": 0}
+                       "smoothing_wavelengths": 0, "convergence_db": 0.1}
         })"));
 
         EXPECT_FLOAT_EQ(config.cellsPerWavelength, 20.0F);
@@ -104,6 +104,7 @@ namespace {
         EXPECT_FLOAT_EQ(config.maxTransits, 5.0F);
         EXPECT_EQ(config.maxMemoryMiB, 1024U);
         EXPECT_FLOAT_EQ(config.smoothingWavelengths, 0.0F);
+        EXPECT_FLOAT_EQ(config.convergenceDb, 0.1F);
     }
 
     TEST_F(LoadFdtdParamsTest, MissingParamsKeepDefaults) {
@@ -115,6 +116,7 @@ namespace {
         EXPECT_FLOAT_EQ(config.maxTransits, defaults.maxTransits);
         EXPECT_EQ(config.maxMemoryMiB, defaults.maxMemoryMiB);
         EXPECT_FLOAT_EQ(config.smoothingWavelengths, defaults.smoothingWavelengths);
+        EXPECT_FLOAT_EQ(config.convergenceDb, defaults.convergenceDb);
     }
 
     TEST_F(LoadFdtdParamsTest, RejectsCourantFactorAboveOne) {
@@ -124,6 +126,11 @@ namespace {
 
     TEST_F(LoadFdtdParamsTest, RejectsNegativeSmoothing) {
         const auto path = writeSolver(R"({"type": "fdtd_cpu", "params": {"smoothing_wavelengths": -1}})");
+        EXPECT_THROW((void)loadFdtdConfig(path), std::runtime_error);
+    }
+
+    TEST_F(LoadFdtdParamsTest, RejectsNegativeConvergence) {
+        const auto path = writeSolver(R"({"type": "fdtd_cpu", "params": {"convergence_db": -0.1}})");
         EXPECT_THROW((void)loadFdtdConfig(path), std::runtime_error);
     }
 
