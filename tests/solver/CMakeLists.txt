@@ -5,11 +5,16 @@ rf_sim_add_test_group(solver
         thread_pool_test
         raytracing_solver_test
         solver_common_test
+        fdtd_physics_test
+        fdtd_fields_test
+        fdtd_solver_test
         LIBS
         rf_sim::solver_raytracing
+        rf_sim::solver_fdtd
         rf_sim::solver_common
         rf_sim::model
         rf_sim::utils
         INCLUDES
         ${PROJECT_SOURCE_DIR}/lib/solver/raytracing_cpu/src
+        ${PROJECT_SOURCE_DIR}/lib/solver/fdtd_cpu/src
 )
