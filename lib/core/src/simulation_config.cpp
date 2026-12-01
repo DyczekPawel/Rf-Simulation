@@ -42,7 +42,8 @@ namespace RfSim::Core {
                 throw std::runtime_error("not a directory");
 
             const auto simulationFile = scenarioDir / k_simulationFile;
-            const auto [input, output, solverType, materials, transmitters] = Io::loadSimulationFile(simulationFile);
+            const auto [input, output, solverType, materials, transmitters, colorRange] =
+                Io::loadSimulationFile(simulationFile);
 
             return SimulationConfig{
                 .floorPlan = resolve(scenarioDir, input.floorPlan),
@@ -50,6 +51,9 @@ namespace RfSim::Core {
                 .transmitters = resolve(scenarioDir, transmitters.value_or(k_transmittersFile)),
                 .pixelsPerMeter = input.pixelsPerMeter,
                 .outputDirectory = resolve(scenarioDir, output.directory),
+                .colorRange = colorRange.transform([](const Io::ColorRangeConfig &r) {
+                    return ColorRange{.minDbm = r.minDbm, .maxDbm = r.maxDbm};
+                }),
                 .solver = makeSolverConfig(solverType, simulationFile),
             };
         };

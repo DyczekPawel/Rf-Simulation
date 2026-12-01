@@ -14,6 +14,9 @@ namespace RfSim::Io {
         constexpr std::string_view k_solver = "solver";
         constexpr std::string_view k_type = "type";
         constexpr std::string_view k_params = "params";
+        constexpr std::string_view k_colorRange = "color_range_dbm";
+        constexpr std::string_view k_min = "min";
+        constexpr std::string_view k_max = "max";
 
         // Raytracing params key names
         constexpr std::string_view k_maxBounces = "max_bounces";
@@ -44,6 +47,18 @@ namespace RfSim::Io {
             if (value == "TM") return Solver::Polarization::TM;
             throw std::runtime_error("'" + std::string(k_polarization) + "' must be \"TE\" or \"TM\", got \"" +
                                      value + "\"");
+        }
+
+        ColorRangeConfig parseColorRange(const nlohmann::json &range) {
+            Detail::rejectUnknownKeys(range, {k_min, k_max});
+
+            const ColorRangeConfig config{
+                .minDbm = Detail::require<float>(range, k_min),
+                .maxDbm = Detail::require<float>(range, k_max),
+            };
+            if (!(config.minDbm < config.maxDbm))
+                throw std::runtime_error("'" + std::string(k_min) + "' must be below '" + std::string(k_max) + "'");
+            return config;
         }
 
         /**
@@ -170,7 +185,13 @@ namespace RfSim::Io {
             const auto json = Detail::readJsonFile(path);
             if (!json.is_object()) throw std::runtime_error("root must be an object");
             Detail::rejectUnknownKeys(json,
-                                      {k_input, k_output, k_pixelsPerMeter, k_materials, k_transmitters, k_solver});
+                                      {k_input,
+                                       k_output,
+                                       k_pixelsPerMeter,
+                                       k_materials,
+                                       k_transmitters,
+                                       k_colorRange,
+                                       k_solver});
 
             SimulationFile file;
             file.input.floorPlan = requirePath(json, k_input);
@@ -181,6 +202,11 @@ namespace RfSim::Io {
             file.output.directory = requirePath(json, k_output);
             if (json.contains(k_materials)) file.materials = requirePath(json, k_materials);
             if (json.contains(k_transmitters)) file.transmitters = requirePath(json, k_transmitters);
+            if (json.contains(k_colorRange)) {
+                file.colorRange = Detail::withContext("'" + std::string(k_colorRange) + "'",
+                                                      parseColorRange,
+                                                      Detail::requireObject(json, k_colorRange));
+            }
 
             const auto &solver = Detail::requireObject(json, k_solver);
             file.solverType = Detail::withContext("'solver'", parseSolverType, solver);

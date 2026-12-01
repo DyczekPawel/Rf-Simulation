@@ -23,6 +23,14 @@ namespace RfSim::Io {
     };
 
     /**
+     * @brief Fixed ends of the result color scale [dBm].
+     */
+    struct ColorRangeConfig {
+        float minDbm;
+        float maxDbm;
+    };
+
+    /**
      * @brief Solver-independent part of the simulation config file.
      *
      * @details Paths are returned exactly as written in the file (possibly relative);
@@ -37,6 +45,9 @@ namespace RfSim::Io {
         // Optional overrides of the scenario directory convention (e.g. a shared materials library)
         std::optional<std::filesystem::path> materials;
         std::optional<std::filesystem::path> transmitters;
+
+        // Fixed color scale of the rendered maps; without it each map spans its own weakest to strongest value
+        std::optional<ColorRangeConfig> colorRange;
     };
 
     /**
@@ -50,6 +61,7 @@ namespace RfSim::Io {
      *                "pixels_per_meter": 100,
      *                "materials": "../common/materials.json",   // optional
      *                "transmitters": "transmitters.json",       // optional
+     *                "color_range_dbm": {"min": -90, "max": -20}, // optional
      *                "solver": { "type": "raytracing_cpu", "params": { ... } }
      *              }
      *          @endcode

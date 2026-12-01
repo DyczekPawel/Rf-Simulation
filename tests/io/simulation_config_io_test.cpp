@@ -11,6 +11,7 @@ namespace {
     using RfSim::Io::loadRaytracingConfig;
     using RfSim::Io::loadRaytracingMtConfig;
     using RfSim::Io::loadFdtdConfig;
+    using RfSim::Io::loadSimulationFile;
     using RfSim::Solver::Polarization;
     using RfSim::Test::TempDir;
 
@@ -129,5 +130,41 @@ namespace {
     TEST_F(LoadFdtdParamsTest, RejectsRaytracingKeys) {
         const auto path = writeSolver(R"({"type": "fdtd_cpu", "params": {"max_bounces": 3}})");
         EXPECT_THROW((void)loadFdtdConfig(path), std::runtime_error);
+    }
+
+    class LoadColorRangeTest : public ::testing::Test {
+    protected:
+        /// Minimal valid simulation file with the given extra top-level entries.
+        [[nodiscard]] std::filesystem::path writeSimulation(const std::string &extra) const {
+            return m_dir.writeFile("simulation.json",
+                                   R"({"input": "plan.png", "output": "out", "pixels_per_meter": 100, )" + extra +
+                                   R"("solver": {"type": "raytracing_cpu"}})");
+        }
+
+        TempDir m_dir;
+    };
+
+    TEST_F(LoadColorRangeTest, IsEmptyWhenAbsent) {
+        EXPECT_FALSE(loadSimulationFile(writeSimulation("")).colorRange.has_value());
+    }
+
+    TEST_F(LoadColorRangeTest, LoadsMinAndMax) {
+        const auto file = loadSimulationFile(writeSimulation(R"("color_range_dbm": {"min": -90, "max": -20}, )"));
+
+        ASSERT_TRUE(file.colorRange.has_value());
+        EXPECT_FLOAT_EQ(file.colorRange->minDbm, -90.0F);
+        EXPECT_FLOAT_EQ(file.colorRange->maxDbm, -20.0F);
+    }
+
+    TEST_F(LoadColorRangeTest, RejectsMinNotBelowMax) {
+        const auto path = writeSimulation(R"("color_range_dbm": {"min": -20, "max": -20}, )");
+        EXPECT_THROW((void)loadSimulationFile(path), std::runtime_error);
+    }
+
+    TEST_F(LoadColorRangeTest, RejectsMissingAndUnknownKeys) {
+        EXPECT_THROW((void)loadSimulationFile(writeSimulation(R"("color_range_dbm": {"min": -90}, )")),
+                     std::runtime_error);
+        EXPECT_THROW((void)loadSimulationFile(writeSimulation(R"("color_range_dbm": {"min": -90, "max": 0, "mid": -40}, )")),
+                     std::runtime_error);
     }
 }
