@@ -1,9 +1,13 @@
 #include <rf_sim/solver/api/solver_error.hpp>
+#include <rf_sim/solver/fdtd_cpu/fdtd_mt_simd_solver.hpp>
 #include <rf_sim/solver/fdtd_cpu/fdtd_solver.hpp>
 #include <rf_sim/utils/thread_pool.hpp>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <map>
+#include <stdexcept>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -68,17 +72,21 @@ namespace {
         std::map<std::string, double> finished;
     };
 
-    Model::SignalMap solve(const Model::Scene &scene,
-                           const Solver::FdtdConfig &config,
-                           Solver::SolverObserver &observer) {
-        Utils::ThreadPool utility{1};
-        Solver::FdtdSolver solver{config, utility};
+    Model::SignalMap solveWith(Solver::ISolver &solver, const Model::Scene &scene, Solver::SolverObserver &observer) {
         std::vector<Model::SignalMap> maps;
         solver.solve(scene, observer, [&maps](size_t /*txIdx*/, Model::SignalMap &&map) {
             maps.push_back(std::move(map));
         });
         EXPECT_EQ(maps.size(), 1U);
         return std::move(maps.front());
+    }
+
+    Model::SignalMap solve(const Model::Scene &scene,
+                           const Solver::FdtdConfig &config,
+                           Solver::SolverObserver &observer) {
+        Utils::ThreadPool utility{1};
+        Solver::FdtdSolver solver{config, utility};
+        return solveWith(solver, scene, observer);
     }
 
     Model::SignalMap solve(const Model::Scene &scene, const Solver::FdtdConfig &config = fastConfig()) {
@@ -236,5 +244,97 @@ namespace {
         Utils::ThreadPool utility{1};
         const Solver::FdtdSolver solver{Solver::FdtdConfig{}, utility};
         EXPECT_EQ(solver.name(), "FDTD CPU Solver");
+    }
+
+
+    // ---- Multithreaded SIMD solver ----
+
+    class FdtdMtSimdEquivalenceTest : public ::testing::TestWithParam<unsigned> {
+    };
+
+    /**
+     * Every cell goes through the same float operations in the same order, only several at once, on
+     * several threads and in tiles, so the result must match the reference bit for bit, including where
+     * it converged. The plan grid is 2 x 2 tiles and the calibration grid 3 x 3, so tiles with grid edges
+     * on every side and a tile with none are covered.
+     */
+    TEST_P(FdtdMtSimdEquivalenceTest, MatchesReferenceBitForBit) {
+        const auto scene = makeScene(k_absorber, 65, 5);
+        Solver::FdtdMtSimdConfig mtConfig;
+        static_cast<Solver::FdtdConfig &>(mtConfig) = fastConfig();
+        mtConfig.threads = GetParam();
+
+        RecordingObserver referenceObserver;
+        RecordingObserver mtObserver;
+        const auto reference = solve(scene, fastConfig(), referenceObserver);
+        Utils::ThreadPool utility{1};
+        Solver::FdtdMtSimdSolver solver{mtConfig, utility};
+        const auto mt = solveWith(solver, scene, mtObserver);
+
+        size_t mismatches = 0;
+        for (size_t y = 0; y < k_planPixels; ++y) {
+            for (size_t x = 0; x < k_planPixels; ++x) {
+                if (std::bit_cast<std::uint32_t>(reference.grid()[x, y]) != std::bit_cast<std::uint32_t>(mt.grid()[x, y])) {
+                    ++mismatches;
+                }
+            }
+        }
+        EXPECT_EQ(mismatches, 0U);
+
+        // the tiled solver keeps a second field state, everything else must be the same
+        EXPECT_GT(mtObserver.finished.at("memory [MiB]"), referenceObserver.finished.at("memory [MiB]"));
+        mtObserver.finished.erase("memory [MiB]");
+        referenceObserver.finished.erase("memory [MiB]");
+        EXPECT_EQ(mtObserver.finished, referenceObserver.finished);
+    }
+
+    // Not all hardware threads: 1 checks tiles and SIMD alone, 3 takes the tiles in varying order.
+    INSTANTIATE_TEST_SUITE_P(Threads, FdtdMtSimdEquivalenceTest, ::testing::Values(1U, 3U));
+
+    TEST(FdtdMtSimdSolverTest, MatchesReferenceWithSmallTiles) {
+        // 16-cell tiles, smaller than their margin: many tiles, most of them with no grid edge
+        const auto scene = makeScene(k_absorber, 65, 5);
+        Solver::FdtdMtSimdConfig mtConfig;
+        static_cast<Solver::FdtdConfig &>(mtConfig) = fastConfig();
+        mtConfig.threads = 2;
+        mtConfig.tileSize = 16;
+
+        const auto reference = solve(scene);
+        Utils::ThreadPool utility{1};
+        Solver::FdtdMtSimdSolver solver{mtConfig, utility};
+        Solver::SolverObserver noop;
+        const auto mt = solveWith(solver, scene, noop);
+
+        size_t mismatches = 0;
+        for (size_t y = 0; y < k_planPixels; ++y) {
+            for (size_t x = 0; x < k_planPixels; ++x) {
+                if (std::bit_cast<std::uint32_t>(reference.grid()[x, y]) != std::bit_cast<std::uint32_t>(mt.grid()[x, y])) {
+                    ++mismatches;
+                }
+            }
+        }
+        EXPECT_EQ(mismatches, 0U);
+    }
+
+    TEST(FdtdMtSimdSolverTest, RejectsZeroTileSize) {
+        Utils::ThreadPool utility{1};
+        Solver::FdtdMtSimdConfig config;
+        config.tileSize = 0;
+        EXPECT_THROW((Solver::FdtdMtSimdSolver{config, utility}), std::invalid_argument);
+    }
+
+    TEST(FdtdMtSimdSolverTest, RejectsZeroThreads) {
+        Utils::ThreadPool utility{1};
+        Solver::FdtdMtSimdConfig config;
+        config.threads = 0;
+        EXPECT_THROW((Solver::FdtdMtSimdSolver{config, utility}), std::invalid_argument);
+    }
+
+    TEST(FdtdMtSimdSolverTest, HasName) {
+        Utils::ThreadPool utility{1};
+        Solver::FdtdMtSimdConfig config;
+        config.threads = 2;
+        const Solver::FdtdMtSimdSolver solver{config, utility};
+        EXPECT_EQ(solver.name(), "FDTD Multithreaded SIMD CPU Solver");
     }
 }

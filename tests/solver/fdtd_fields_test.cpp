@@ -1,7 +1,9 @@
 #include "fdtd_fields.hpp"
 #include "fdtd_kernels.hpp"
 
+#include <bit>
 #include <cstdint>
+#include <random>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -119,5 +121,51 @@ namespace {
         EXPECT_GT((f.ez[3, 4]), 0.0F);
         EXPECT_EQ((f.ez[5, 4]), 0.0F);
         EXPECT_EQ((f.hy[5, 4]), 0.0F);
+    }
+
+    /// Random fields and coefficients; width 37 is not a multiple of any SIMD width, so the scalar tail runs too.
+    Fields randomFields() {
+        Fields f{37, 6};
+        std::mt19937 rng{42};
+        std::uniform_real_distribution<float> field{-1.0F, 1.0F};
+        std::uniform_real_distribution<float> coeff{0.0F, 1.0F};
+        for (std::size_t y = 0; y < 6; ++y) {
+            for (std::size_t x = 0; x < 37; ++x) {
+                f.ez[x, y] = field(rng);
+                f.hx[x, y] = field(rng);
+                f.hy[x, y] = field(rng);
+                f.ca[x, y] = coeff(rng);
+                f.cb[x, y] = coeff(rng);
+            }
+        }
+        return f;
+    }
+
+    void expectBitwiseEqual(const AlignedField2D &expected, const AlignedField2D &actual, const char *name) {
+        for (std::ptrdiff_t y = -1; y <= static_cast<std::ptrdiff_t>(expected.height()); ++y) { // halo rows too
+            for (std::size_t x = 0; x < expected.stride() - k_lineFloats; ++x) {
+                EXPECT_EQ(std::bit_cast<std::uint32_t>(expected.row(y)[x]), std::bit_cast<std::uint32_t>(actual.row(y)[x]))
+                    << name << " (" << x << ", " << y << ")";
+            }
+        }
+    }
+
+    TEST(FdtdKernelsTest, SimdMatchesScalarBitForBit) {
+        Fields scalar = randomFields();
+        Fields simd = randomFields();
+        const Rect inner{.x0 = 3, .x1 = 30, .y0 = 1, .y1 = 5}; // unaligned start and end
+
+        for (const Rect &r: {wholeGrid(scalar), inner}) {
+            for (int step = 0; step < 3; ++step) {
+                Scalar::updateH(view(scalar), k_courant, r);
+                Scalar::updateE(view(scalar), r);
+                Simd::updateH(view(simd), k_courant, r);
+                Simd::updateE(view(simd), r);
+            }
+        }
+
+        expectBitwiseEqual(scalar.ez, simd.ez, "ez");
+        expectBitwiseEqual(scalar.hx, simd.hx, "hx");
+        expectBitwiseEqual(scalar.hy, simd.hy, "hy");
     }
 }
