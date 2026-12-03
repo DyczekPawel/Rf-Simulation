@@ -16,6 +16,7 @@ namespace RfSim::Core {
         constexpr std::string_view k_raytracingCpu = "raytracing_cpu";
         constexpr std::string_view k_raytracingCpuMt = "raytracing_cpu_mt";
         constexpr std::string_view k_fdtdCpu = "fdtd_cpu";
+        constexpr std::string_view k_fdtdCpuMtSimd = "fdtd_cpu_mt_simd";
 
         std::filesystem::path resolve(const std::filesystem::path &base, const std::filesystem::path &path) {
             return path.is_absolute() ? path : (base / path).lexically_normal();
@@ -28,11 +29,13 @@ namespace RfSim::Core {
             if (type == k_raytracingCpu) return Io::loadRaytracingConfig(simulationFile);
             if (type == k_raytracingCpuMt) return Io::loadRaytracingMtConfig(simulationFile);
             if (type == k_fdtdCpu) return Io::loadFdtdConfig(simulationFile);
+            if (type == k_fdtdCpuMtSimd) return Io::loadFdtdMtSimdConfig(simulationFile);
 
             throw std::runtime_error("unknown solver type '" + type + "', supported: " +
                                      std::string(k_raytracingCpu) + ", " +
                                      std::string(k_raytracingCpuMt) + ", " +
-                                     std::string(k_fdtdCpu));
+                                     std::string(k_fdtdCpu) + ", " +
+                                     std::string(k_fdtdCpuMtSimd));
         }
     }
 

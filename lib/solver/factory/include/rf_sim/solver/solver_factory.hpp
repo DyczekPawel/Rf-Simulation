@@ -8,7 +8,7 @@
 #include <variant>
 
 namespace RfSim::Solver {
-    using SolverConfig = std::variant<RaytracingConfig, RaytracingMtConfig, FdtdConfig>;
+    using SolverConfig = std::variant<RaytracingConfig, RaytracingMtConfig, FdtdConfig, FdtdMtSimdConfig>;
 
     /**
      * @param utility passed to the solver for post-processing results; must outlive the returned solver.

@@ -11,6 +11,7 @@ namespace {
     using RfSim::Io::loadRaytracingConfig;
     using RfSim::Io::loadRaytracingMtConfig;
     using RfSim::Io::loadFdtdConfig;
+    using RfSim::Io::loadFdtdMtSimdConfig;
     using RfSim::Io::loadSimulationFile;
     using RfSim::Solver::Polarization;
     using RfSim::Test::TempDir;
@@ -131,6 +132,32 @@ namespace {
 
     TEST_F(LoadFdtdParamsTest, RejectsNegativeConvergence) {
         const auto path = writeSolver(R"({"type": "fdtd_cpu", "params": {"convergence_db": -0.1}})");
+        EXPECT_THROW((void)loadFdtdConfig(path), std::runtime_error);
+    }
+
+    TEST_F(LoadFdtdParamsTest, MtSimdLoadsThreadsAndSharedKeys) {
+        const auto config = loadFdtdMtSimdConfig(writeSolver(R"({
+            "type": "fdtd_cpu_mt_simd",
+            "params": {"threads": 3, "tile_size": 64, "cells_per_wavelength": 12}
+        })"));
+
+        EXPECT_EQ(config.threads, 3U);
+        EXPECT_EQ(config.tileSize, 64U);
+        EXPECT_FLOAT_EQ(config.cellsPerWavelength, 12.0F);
+    }
+
+    TEST_F(LoadFdtdParamsTest, MtSimdRejectsZeroTileSize) {
+        const auto path = writeSolver(R"({"type": "fdtd_cpu_mt_simd", "params": {"tile_size": 0}})");
+        EXPECT_THROW((void)loadFdtdMtSimdConfig(path), std::runtime_error);
+    }
+
+    TEST_F(LoadFdtdParamsTest, MtSimdRejectsZeroThreads) {
+        const auto path = writeSolver(R"({"type": "fdtd_cpu_mt_simd", "params": {"threads": 0}})");
+        EXPECT_THROW((void)loadFdtdMtSimdConfig(path), std::runtime_error);
+    }
+
+    TEST_F(LoadFdtdParamsTest, SingleThreadedRejectsThreadsKey) {
+        const auto path = writeSolver(R"({"type": "fdtd_cpu", "params": {"threads": 4}})");
         EXPECT_THROW((void)loadFdtdConfig(path), std::runtime_error);
     }
 

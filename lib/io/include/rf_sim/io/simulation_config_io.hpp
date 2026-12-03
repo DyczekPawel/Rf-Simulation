@@ -106,4 +106,17 @@ namespace RfSim::Io {
      * @throws std::runtime_error if the file cannot be read or a present parameter is invalid.
      */
     [[nodiscard]] Solver::FdtdConfig loadFdtdConfig(const std::filesystem::path &path);
+
+    /**
+     * @brief Loads "solver.params" of the simulation config file as multithreaded SIMD FDTD parameters.
+     *
+     * @details Every parameter is optional; a missing one (or the whole "params" object)
+     *          keeps the FdtdMtSimdConfig default. Does not check "solver.type".
+     *          Supported keys: all keys of loadFdtdConfig() plus "threads" and "tile_size"
+     *          (unsigned, at least 1).
+     *
+     * @throws std::runtime_error if the file cannot be read or a present parameter is invalid
+     *         (including "threads": 0 or "tile_size": 0).
+     */
+    [[nodiscard]] Solver::FdtdMtSimdConfig loadFdtdMtSimdConfig(const std::filesystem::path &path);
 }
