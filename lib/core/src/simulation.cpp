@@ -54,7 +54,7 @@ namespace RfSim::Core {
             // Runs on the utility thread.
             const auto resultSink = [&](const size_t txIdx, Model::SignalMap &&signalMap) {
                 RF_SIM_PROFILE_SCOPE("Render signal map");
-                auto image = renderSignalMap(scene.floorPlan(), signalMap);
+                auto image = renderSignalMap(scene.floorPlan(), signalMap, config.colorRange);
                 resultWriter.submit(txIdx, std::move(image));
             };
 

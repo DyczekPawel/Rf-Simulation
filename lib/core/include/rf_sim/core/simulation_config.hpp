@@ -1,7 +1,9 @@
 #pragma once
 #include <rf_sim/solver/solver_factory.hpp>
+#include <rf_sim/visualization/render.hpp>
 
 #include <filesystem>
+#include <optional>
 
 namespace RfSim::Core {
     /**
@@ -18,6 +20,7 @@ namespace RfSim::Core {
         float pixelsPerMeter{0};
 
         std::filesystem::path outputDirectory;
+        std::optional<ColorRange> colorRange; ///< fixed color scale; adapts to each map when empty
 
         Solver::SolverConfig solver;
     };

@@ -7,8 +7,7 @@
 #include <gtest/gtest.h>
 
 namespace {
-    using RfSim::Solver::dbmToMw;
-    using RfSim::Solver::k_speedOfLight;
+    using RfSim::Solver::Common::k_speedOfLight;
     using RfSim::Solver::MaterialPhysics;
     using RfSim::Solver::Polarization;
     using RfSim::Solver::reflectance;
@@ -44,12 +43,6 @@ namespace {
         const auto n = std::sqrt(std::complex<double>{m.eta.real(), m.eta.imag()});
         EXPECT_NEAR(m.attenuationPerM, 2.0 * k0 * std::abs(n.imag()), 1e-3);
         EXPECT_GT(m.attenuationPerM, 0.0F);
-    }
-
-    TEST(PhysicsTest, DbmToMw) {
-        EXPECT_FLOAT_EQ(dbmToMw(0.0F), 1.0F);
-        EXPECT_FLOAT_EQ(dbmToMw(30.0F), 1000.0F);
-        EXPECT_FLOAT_EQ(dbmToMw(-30.0F), 0.001F);
     }
 
     // ---- reflectance ----

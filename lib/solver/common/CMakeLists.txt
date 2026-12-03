@@ -1,0 +1,14 @@
+rf_sim_add_library(solver_common
+        SOURCES
+        src/units.cpp
+        src/per_transmitter.cpp
+        HEADERS
+        include/rf_sim/solver/common/units.hpp
+        include/rf_sim/solver/common/fspl.hpp
+        include/rf_sim/solver/common/per_transmitter.hpp
+        PUBLIC_DEPS
+        rf_sim::solver_api
+        rf_sim::utils
+        PRIVATE_DEPS
+        fmt::fmt
+)
