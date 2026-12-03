@@ -52,7 +52,9 @@ namespace RfSim::Core {
         }
     }
 
-    Model::RgbImage renderSignalMap(const Model::FloorPlan &floorPlan, const Model::SignalMap &signalMap) {
+    Model::RgbImage renderSignalMap(const Model::FloorPlan &floorPlan,
+                                    const Model::SignalMap &signalMap,
+                                    const std::optional<ColorRange> &range) {
         RF_SIM_PROFILE_FUNCTION();
 
         const auto width = floorPlan.width();
@@ -68,10 +70,10 @@ namespace RfSim::Core {
             return materialGrid[x, y] == k_backgroundMaterial && std::isfinite(signal[x, y]);
         };
 
-        // Scale range from the cells that will actually be colored
-        auto minDbm = std::numeric_limits<float>::infinity();
-        auto maxDbm = -std::numeric_limits<float>::infinity();
-        {
+        // Scale range: fixed, or from the cells that will actually be colored
+        auto minDbm = range ? range->minDbm : std::numeric_limits<float>::infinity();
+        auto maxDbm = range ? range->maxDbm : -std::numeric_limits<float>::infinity();
+        if (!range) {
             RF_SIM_PROFILE_SCOPE("Signal range");
             for (size_t y = 0; y < height; ++y) {
                 for (size_t x = 0; x < width; ++x) {
@@ -81,7 +83,7 @@ namespace RfSim::Core {
                 }
             }
         }
-        const float range = maxDbm - minDbm; // <= 0 (or NaN) when nothing / one value was reached
+        const float span = maxDbm - minDbm; // <= 0 (or NaN) when nothing / one value was reached
 
         Model::RgbImage image{width, height, Model::Rgb{}};
         {
@@ -89,7 +91,7 @@ namespace RfSim::Core {
             for (size_t y = 0; y < height; ++y) {
                 for (size_t x = 0; x < width; ++x) {
                     if (isColored(x, y)) {
-                        image[x, y] = colorAt(range > 0.0F ? (signal[x, y] - minDbm) / range : 1.0F);
+                        image[x, y] = colorAt(span > 0.0F ? (signal[x, y] - minDbm) / span : 1.0F);
                     } else {
                         image[x, y] = materials.at(materialGrid[x, y]).rgb;
                     }

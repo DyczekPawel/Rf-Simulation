@@ -10,8 +10,8 @@ rf_sim_add_library(core
         rf_sim::model
         rf_sim::solver_api
         rf_sim::solver_factory
+        rf_sim::visualization
         PRIVATE_DEPS
         rf_sim::io
-        rf_sim::visualization
         fmt::fmt
 )

@@ -15,5 +15,5 @@ rf_sim_add_library(solver_raytracing
         rf_sim::solver_api
         rf_sim::utils
         PRIVATE_DEPS
-        fmt::fmt
+        rf_sim::solver_common
 )

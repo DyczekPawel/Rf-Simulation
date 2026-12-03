@@ -14,6 +14,9 @@ namespace RfSim::Io {
         constexpr std::string_view k_solver = "solver";
         constexpr std::string_view k_type = "type";
         constexpr std::string_view k_params = "params";
+        constexpr std::string_view k_colorRange = "color_range_dbm";
+        constexpr std::string_view k_min = "min";
+        constexpr std::string_view k_max = "max";
 
         // Raytracing params key names
         constexpr std::string_view k_maxBounces = "max_bounces";
@@ -22,6 +25,17 @@ namespace RfSim::Io {
 
         // Raytracing multithreaded key names (inherits base raytracing params)
         constexpr std::string_view k_threads = "threads";
+
+        // FDTD params key names
+        constexpr std::string_view k_cellsPerWavelength = "cells_per_wavelength";
+        constexpr std::string_view k_courantFactor = "courant_factor";
+        constexpr std::string_view k_maxTransits = "max_transits";
+        constexpr std::string_view k_maxMemoryMib = "max_memory_mib";
+        constexpr std::string_view k_smoothingWavelengths = "smoothing_wavelengths";
+        constexpr std::string_view k_convergenceDb = "convergence_db";
+
+        // FDTD multithreaded SIMD key names (also uses k_threads)
+        constexpr std::string_view k_tileSize = "tile_size";
 
         std::filesystem::path requirePath(const nlohmann::json &json, const std::string_view key) {
             const auto value = Detail::require<std::string>(json, key);
@@ -37,6 +51,18 @@ namespace RfSim::Io {
             if (value == "TM") return Solver::Polarization::TM;
             throw std::runtime_error("'" + std::string(k_polarization) + "' must be \"TE\" or \"TM\", got \"" +
                                      value + "\"");
+        }
+
+        ColorRangeConfig parseColorRange(const nlohmann::json &range) {
+            Detail::rejectUnknownKeys(range, {k_min, k_max});
+
+            const ColorRangeConfig config{
+                .minDbm = Detail::require<float>(range, k_min),
+                .maxDbm = Detail::require<float>(range, k_max),
+            };
+            if (!(config.minDbm < config.maxDbm))
+                throw std::runtime_error("'" + std::string(k_min) + "' must be below '" + std::string(k_max) + "'");
+            return config;
         }
 
         /**
@@ -97,6 +123,92 @@ namespace RfSim::Io {
         }
 
         /**
+         * @brief Parses "solver.params" for the FDTD solver; missing keys keep the defaults.
+         */
+        /**
+         * @brief Reads and checks the base FDTD keys into config; missing keys keep the current values.
+         *
+         * @details Does not check for unknown keys - the caller does, with its own allowed set.
+         */
+        void readFdtdFields(const nlohmann::json &params, Solver::FdtdConfig &config) {
+            config.cellsPerWavelength = Detail::getOr<decltype(config.cellsPerWavelength)>(params,
+                k_cellsPerWavelength,
+                config.cellsPerWavelength);
+            config.courantFactor = Detail::getOr<decltype(config.courantFactor)>(params,
+                k_courantFactor,
+                config.courantFactor);
+            config.maxTransits = Detail::getOr<decltype(config.maxTransits)>(params, k_maxTransits, config.maxTransits);
+            config.maxMemoryMiB = Detail::getOr<decltype(config.maxMemoryMiB)>(params,
+                                                                               k_maxMemoryMib,
+                                                                               config.maxMemoryMiB);
+            config.smoothingWavelengths = Detail::getOr<decltype(config.smoothingWavelengths)>(
+                params,
+                k_smoothingWavelengths,
+                config.smoothingWavelengths);
+            config.convergenceDb = Detail::getOr<decltype(config.convergenceDb)>(params,
+                                                                                 k_convergenceDb,
+                                                                                 config.convergenceDb);
+
+            if (!(config.cellsPerWavelength > 0.0F))
+                throw std::runtime_error("'" + std::string(k_cellsPerWavelength) + "' must be positive");
+            if (!(config.courantFactor > 0.0F && config.courantFactor <= 1.0F))
+                throw std::runtime_error("'" + std::string(k_courantFactor) + "' must be in (0, 1]");
+            if (!(config.maxTransits > 0.0F))
+                throw std::runtime_error("'" + std::string(k_maxTransits) + "' must be positive");
+            if (!(config.smoothingWavelengths >= 0.0F))
+                throw std::runtime_error("'" + std::string(k_smoothingWavelengths) + "' must not be negative");
+            if (!(config.convergenceDb >= 0.0F))
+                throw std::runtime_error("'" + std::string(k_convergenceDb) + "' must not be negative");
+        }
+
+        /**
+         * @brief Parses "solver.params" for the FDTD solver; missing keys keep the defaults.
+         */
+        Solver::FdtdConfig parseFdtdParams(const nlohmann::json &params) {
+            if (!params.is_object()) throw std::runtime_error("must be an object");
+            Detail::rejectUnknownKeys(params,
+                                      {k_cellsPerWavelength,
+                                       k_courantFactor,
+                                       k_maxTransits,
+                                       k_maxMemoryMib,
+                                       k_smoothingWavelengths,
+                                       k_convergenceDb});
+
+            Solver::FdtdConfig config;
+            readFdtdFields(params, config);
+            return config;
+        }
+
+        /**
+         * @brief Parses "solver.params" for the multithreaded SIMD FDTD solver; missing keys keep the defaults.
+         */
+        Solver::FdtdMtSimdConfig parseFdtdMtSimdParams(const nlohmann::json &params) {
+            if (!params.is_object()) throw std::runtime_error("must be an object");
+            Detail::rejectUnknownKeys(params,
+                                      {k_cellsPerWavelength,
+                                       k_courantFactor,
+                                       k_maxTransits,
+                                       k_maxMemoryMib,
+                                       k_smoothingWavelengths,
+                                       k_convergenceDb,
+                                       k_threads,
+                                       k_tileSize});
+
+            Solver::FdtdMtSimdConfig config;
+            readFdtdFields(params, config);
+
+            config.threads = Detail::getOr<decltype(config.threads)>(params, k_threads, config.threads);
+            if (config.threads == 0)
+                throw std::runtime_error("'" + std::string(k_threads) + "' must be at least 1");
+
+            config.tileSize = Detail::getOr<decltype(config.tileSize)>(params, k_tileSize, config.tileSize);
+            if (config.tileSize == 0)
+                throw std::runtime_error("'" + std::string(k_tileSize) + "' must be at least 1");
+
+            return config;
+        }
+
+        /**
          * @brief Reads "solver.params" from the simulation file and parses it with parse;
          *        a missing "params" object yields a default-constructed Config.
          */
@@ -123,7 +235,13 @@ namespace RfSim::Io {
             const auto json = Detail::readJsonFile(path);
             if (!json.is_object()) throw std::runtime_error("root must be an object");
             Detail::rejectUnknownKeys(json,
-                                      {k_input, k_output, k_pixelsPerMeter, k_materials, k_transmitters, k_solver});
+                                      {k_input,
+                                       k_output,
+                                       k_pixelsPerMeter,
+                                       k_materials,
+                                       k_transmitters,
+                                       k_colorRange,
+                                       k_solver});
 
             SimulationFile file;
             file.input.floorPlan = requirePath(json, k_input);
@@ -134,6 +252,11 @@ namespace RfSim::Io {
             file.output.directory = requirePath(json, k_output);
             if (json.contains(k_materials)) file.materials = requirePath(json, k_materials);
             if (json.contains(k_transmitters)) file.transmitters = requirePath(json, k_transmitters);
+            if (json.contains(k_colorRange)) {
+                file.colorRange = Detail::withContext("'" + std::string(k_colorRange) + "'",
+                                                      parseColorRange,
+                                                      Detail::requireObject(json, k_colorRange));
+            }
 
             const auto &solver = Detail::requireObject(json, k_solver);
             file.solverType = Detail::withContext("'solver'", parseSolverType, solver);
@@ -152,5 +275,15 @@ namespace RfSim::Io {
     Solver::RaytracingMtConfig loadRaytracingMtConfig(const std::filesystem::path &path) {
         RF_SIM_PROFILE_FUNCTION();
         return loadSolverParams<Solver::RaytracingMtConfig>(path, "loadRaytracingMtConfig", parseRaytracingMtParams);
+    }
+
+    Solver::FdtdConfig loadFdtdConfig(const std::filesystem::path &path) {
+        RF_SIM_PROFILE_FUNCTION();
+        return loadSolverParams<Solver::FdtdConfig>(path, "loadFdtdConfig", parseFdtdParams);
+    }
+
+    Solver::FdtdMtSimdConfig loadFdtdMtSimdConfig(const std::filesystem::path &path) {
+        RF_SIM_PROFILE_FUNCTION();
+        return loadSolverParams<Solver::FdtdMtSimdConfig>(path, "loadFdtdMtSimdConfig", parseFdtdMtSimdParams);
     }
 }

@@ -89,11 +89,8 @@ namespace RfSim::Solver::Detail {
                                                   SolverObserver &)>;
 
     /**
-     * @brief Traces every transmitter on the calling thread; dBm conversion and the sink call
-     *        run on utility, overlapped with tracing the next transmitter.
-     *
-     * @details At most one finished map waits for post-processing at a time. Returns only after
-     *          the sink has received the last map.
+     * @brief Traces every transmitter with traceAll, through Common::solvePerTransmitter
+     *        (dBm conversion and the sink call run on utility, overlapped with the next transmitter).
      */
     void solvePerTransmitter(const Model::Scene &scene,
                              SolverObserver &observer,

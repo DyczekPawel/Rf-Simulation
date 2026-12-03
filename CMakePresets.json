@@ -122,13 +122,13 @@
     {
       "name": "win-release",
       "displayName": "Windows - Release",
-      "description": "AVX disabled on purpose: MinGW GCC does not align the stack for AVX spills (GCC PR54412).",
+      "description": "AVX2 (x86-64-v3): needs MinGW GCC 16+, older GCC misaligns AVX stack spills (GCC PR54412).",
       "inherits": [
         "win-base",
         "release-base"
       ],
       "cacheVariables": {
-        "RF_SIM_ARCH": "x86-64-v2"
+        "RF_SIM_ARCH": "x86-64-v3"
       }
     },
     {

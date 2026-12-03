@@ -1,0 +1,22 @@
+rf_sim_add_library(solver_fdtd
+        SOURCES
+        src/fdtd_base.cpp
+        src/fdtd_physics.cpp
+        src/fdtd_solver.cpp
+        src/fdtd_mt_simd_solver.cpp
+        HEADERS
+        include/rf_sim/solver/fdtd_cpu/fdtd_solver.hpp
+        include/rf_sim/solver/fdtd_cpu/fdtd_mt_simd_solver.hpp
+        PRIVATE_HEADERS
+        src/fdtd_fields.hpp
+        src/fdtd_kernels.hpp
+        src/fdtd_physics.hpp
+        src/fdtd_base.hpp
+        src/fdtd_stats.hpp
+        PUBLIC_DEPS
+        rf_sim::solver_api
+        rf_sim::utils
+        PRIVATE_DEPS
+        rf_sim::solver_common
+        fmt::fmt
+)
