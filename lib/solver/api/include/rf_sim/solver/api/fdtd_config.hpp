@@ -29,5 +29,10 @@ namespace RfSim::Solver {
 
     struct FdtdMtSimdConfig : FdtdConfig {
         unsigned threads{std::max<unsigned>(1, std::thread::hardware_concurrency())};
+
+        /// Side of a tile [cells]. Each worker keeps a tile with a 17-cell margin in 5 float arrays,
+        /// about 20 B * (tileSize + 34)^2, which should fit the cache one core has:
+        /// tileSize ~ sqrt(cacheBytes / 20) - 34, e.g. 80 for a 256 KiB L2, 190 for 1 MiB.
+        unsigned tileSize = 96;
     };
 }
