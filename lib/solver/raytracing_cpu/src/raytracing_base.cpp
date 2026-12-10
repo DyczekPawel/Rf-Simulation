@@ -11,44 +11,64 @@
 
 namespace RfSim::Solver::Detail {
     namespace {
+        struct CrossedWalls {
+            Crossing crossing;
+            Model::MaterialId toMatX;
+            Model::MaterialId toMatY;
+        };
+
         Model::MaterialId materialAt(const TraceContext &ctx, const Vec2D<int> c) {
             return ctx.matGrid[static_cast<size_t>(c.x), static_cast<size_t>(c.y)];
         }
 
-        std::optional<BoundaryHit> resolveBoundary(const RayTraversal2D &rt,
-                                                   const TraceContext &ctx,
-                                                   const Model::MaterialId fromMat,
-                                                   const Model::MaterialId toMat) {
-            const Crossing crossing = rt.lastCrossing();
-
-            if (crossing != Crossing::Corner) {
-                if (toMat == fromMat) return std::nullopt;
-                return BoundaryHit{.crossing = crossing, .toMatX = toMat, .toMatY = toMat};
-            }
-
-            const auto [viaX, viaY] = rt.skippedCells();
+        std::optional<CrossedWalls> cornerWalls(const TraceContext &ctx,
+                                                const std::pair<Vec2D<int>, Vec2D<int>> &skippedCells,
+                                                const Model::MaterialId fromMat,
+                                                const Model::MaterialId toMat) {
+            const auto [viaX, viaY] = skippedCells;
             const Model::MaterialId mX = materialAt(ctx, viaX);
             const Model::MaterialId mY = materialAt(ctx, viaY);
             const bool wallX = mX != fromMat;
             const bool wallY = mY != fromMat;
 
             if (wallX && wallY) {
-                return BoundaryHit{.crossing = Crossing::Corner, .toMatX = mX, .toMatY = mY};
+                return CrossedWalls{.crossing = Crossing::Corner, .toMatX = mX, .toMatY = mY};
             }
             if (toMat == fromMat) return std::nullopt;
 
-            if (wallX) return BoundaryHit{.crossing = Crossing::X, .toMatX = mX, .toMatY = mX};
-            if (wallY) return BoundaryHit{.crossing = Crossing::Y, .toMatX = mY, .toMatY = mY};
+            if (wallX) return CrossedWalls{.crossing = Crossing::X, .toMatX = mX, .toMatY = mX};
+            if (wallY) return CrossedWalls{.crossing = Crossing::Y, .toMatX = mY, .toMatY = mY};
 
-            return BoundaryHit{.crossing = Crossing::Corner, .toMatX = toMat, .toMatY = toMat};
+            return CrossedWalls{.crossing = Crossing::Corner, .toMatX = toMat, .toMatY = toMat};
+        }
+
+        [[gnu::always_inline]] inline std::optional<BoundaryHit> resolveBoundary(
+            const RayTraversal2D &rt,
+            const TraceContext &ctx,
+            const Model::MaterialId fromMat,
+            const Model::MaterialId toMat) {
+            std::optional<CrossedWalls> walls;
+            if (rt.lastCrossing() == Crossing::Corner) {
+                walls = cornerWalls(ctx, rt.skippedCells(), fromMat, toMat);
+            } else if (toMat != fromMat) {
+                walls = CrossedWalls{.crossing = rt.lastCrossing(), .toMatX = toMat, .toMatY = toMat};
+            }
+            if (!walls) return std::nullopt;
+
+            return BoundaryHit{
+                .crossing = walls->crossing,
+                .fromMat = fromMat,
+                .toMatX = walls->toMatX,
+                .toMatY = walls->toMatY,
+                .entryPoint = rt.entryPoint(),
+                .prevCell = rt.prevPos(),
+            };
         }
 
         template <typename Stats>
         float handleBoundary(const Ray2D &ray,
-                             const RayTraversal2D &rt,
                              const TraceContext &ctx,
                              const BoundaryHit &hit,
-                             const Model::MaterialId fromMat,
                              const float tEntryM,
                              std::vector<Ray2D> &pending,
                              Stats &stats) {
@@ -57,7 +77,7 @@ namespace RfSim::Solver::Detail {
             Vec2D<float> dir = ray.direction;
 
             if (crosses(hit.crossing, Axis::X)) {
-                const float r = reflectance(ctx.matPhys[fromMat],
+                const float r = reflectance(ctx.matPhys[hit.fromMat],
                                             ctx.matPhys[hit.toMatX],
                                             std::abs(dir.x),
                                             ctx.polarization);
@@ -67,7 +87,7 @@ namespace RfSim::Solver::Detail {
                 dir.x = -dir.x;
             }
             if (crosses(hit.crossing, Axis::Y)) {
-                const float r = reflectance(ctx.matPhys[fromMat],
+                const float r = reflectance(ctx.matPhys[hit.fromMat],
                                             ctx.matPhys[hit.toMatY],
                                             std::abs(dir.y),
                                             ctx.polarization);
@@ -96,9 +116,9 @@ namespace RfSim::Solver::Detail {
             }
 
             pending.push_back(Ray2D{
-                .origin = rt.entryPoint(),
+                .origin = hit.entryPoint,
                 .direction = dir,
-                .startCell = rt.prevPos(),
+                .startCell = hit.prevCell,
                 .distanceOffset = childDistM,
                 .gain = childGain,
                 .bounces = ray.bounces + 1,
@@ -145,7 +165,7 @@ namespace RfSim::Solver::Detail {
 
                 if (iter > 0) {
                     if (const auto hit = resolveBoundary(rt, ctx, prevMatId, matId)) {
-                        const float trans = handleBoundary(ray, rt, ctx, *hit, prevMatId, tEntryM, pending, stats);
+                        const float trans = handleBoundary(ray, ctx, *hit, tEntryM, pending, stats);
                         if (trans <= 0.F) {
                             ++stats.endedByTotalReflection;
                             return;
