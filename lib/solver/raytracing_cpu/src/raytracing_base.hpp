@@ -27,8 +27,11 @@ namespace RfSim::Solver::Detail {
 
     struct BoundaryHit {
         Crossing crossing;
+        Model::MaterialId fromMat;
         Model::MaterialId toMatX;
         Model::MaterialId toMatY;
+        Vec2D<float> entryPoint;
+        Vec2D<int> prevCell;
     };
 
     template <class W>
